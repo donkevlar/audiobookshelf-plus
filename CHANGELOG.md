@@ -23,6 +23,16 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.11] — 2026-12-06
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.11` (`donkevlar/audiobookshelf:2.38.0-epub3.11`)
+
+### Fixed
+- **Series Page Crash**: Fixed a SQLite `no such column: series.bookSeries.sequence` crash when opening a series (paginated `filter=series.<id>` query) caused by stripping `through.attributes` in the 2-step ID-first query.
+
+---
+
 ## [v2.38.0+epub3.10] — 2026-12-06
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

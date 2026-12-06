@@ -254,6 +254,47 @@ describe('Database Performance Optimizations', function () {
     })
     expect(genreRes.count).to.equal(3)
     expect(genreRes.libraryItems.every((li) => li.media.metadata.genres.includes('Sci-Fi'))).to.be.true
+
+    // Clicking on a series: filter=series.<id> with sort=sequence and sort=title (paginated limit > 0)
+    const seriesFilter = `series.${Buffer.from(series1Id).toString('base64')}`
+    const seriesBySeq = await Database.libraryItemModel.getByFilterAndSort(library, rootUser, {
+      filterBy: seriesFilter,
+      sortBy: 'sequence',
+      sortDesc: false,
+      limit: 50,
+      offset: 0,
+      collapseseries: false,
+      include: [],
+      mediaType: 'book'
+    })
+    expect(seriesBySeq.count).to.equal(3)
+    expect(seriesBySeq.libraryItems.map((li) => li.media.metadata.title)).to.deep.equal([
+      'The Final Empire',
+      'The Well of Ascension',
+      'The Hero of Ages'
+    ])
+    expect(seriesBySeq.libraryItems[0].media.metadata.series).to.deep.equal({
+      id: series1Id,
+      name: 'The Mistborn Saga',
+      sequence: '1'
+    })
+
+    const seriesByTitle = await Database.libraryItemModel.getByFilterAndSort(library, rootUser, {
+      filterBy: seriesFilter,
+      sortBy: 'media.metadata.title',
+      sortDesc: false,
+      limit: 50,
+      offset: 0,
+      collapseseries: false,
+      include: [],
+      mediaType: 'book'
+    })
+    expect(seriesByTitle.count).to.equal(3)
+    expect(seriesByTitle.libraryItems).to.have.lengthOf(3)
+
+    // Series detail endpoint (limit=null path)
+    const seriesItemsAll = await libraryItemsBookFilters.getLibraryItemsForSeries({ id: series1Id, libraryId: library.id }, rootUser)
+    expect(seriesItemsAll).to.have.lengthOf(3)
   })
 
   it('computes Continue Series and Discover shelves accurately via CTE and single-scan paths', async function () {

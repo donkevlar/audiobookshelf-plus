@@ -703,8 +703,7 @@ module.exports = {
       for (const bi of bookIncludes) {
         step1Includes.push({
           ...bi,
-          attributes: [],
-          ...(bi.through ? { through: { attributes: [] } } : {})
+          attributes: []
         })
       }
 

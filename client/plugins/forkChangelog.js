@@ -6,6 +6,19 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.11',
+    version: '2.38.0+epub3.11',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-06T06:36:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Fixed
+- **Series Page Crash:** Fixed a SQL error (\`no such column: series.bookSeries.sequence\`) when clicking on a series from any screen.`
+  },
+  {
     name: 'v2.38.0+epub3.10',
     version: '2.38.0+epub3.10',
     isFork: true,
