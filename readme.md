@@ -41,6 +41,39 @@
   - Global library defaults with optional per-user Home screen customization
 - **Optimized Audiobook Streaming**
   - 65s HTTP keep-alive & streaming headers (`Accept-Ranges`, `X-Accel-Buffering: no`, private range caching), zero-DB direct-play Range hot path, lightweight 15s progress sync, atomic HLS segment writes, and faster HLS startup/seek recovery
+- **Large-Library SQLite Performance**
+  - Tuned SQLite defaults (`WAL` mode, 64 MB page cache, in-memory temp store, 256 MB mmap, 10s busy timeout), 24 non-breaking additive indexes (100% compatible with upstream migrations), and rewritten queries for collapsed series, Home shelves, Authors, Narrators, Series, Search, FilterData, and Stats
+
+---
+
+## ⚡ Database Performance Benchmarks
+
+Measured against the same realistic **8,000-book library** (`165 MB` SQLite database with `1,230` authors, `662` series, `2,000` progress records, and `3,000` listening sessions). All numbers are median latency across repeated runs:
+
+| Action | Before | After | Speedup |
+|---|---:|---:|---:|
+| **Authors Page** (Sort by # of Books) | 347.8 ms | **3.0 ms** | **117.5x faster** |
+| **Library Grid** (Collapse Series) | 1,421.2 ms | **75.6 ms** | **18.8x faster** |
+| **Authors Page** (Sort by Name) | 41.0 ms | **2.6 ms** | **16.0x faster** |
+| **Narrators Page** | 202.8 ms | **23.0 ms** | **8.8x faster** |
+| **Filter Menu Data** (Cold Load) | 566.5 ms | **81.0 ms** | **7.0x faster** |
+| **Live Library Search** | 458.3 ms | **79.8 ms** | **5.7x faster** |
+| **Concurrent Load** (15 Progress Writes + 3 Reads) | 575.6 ms | **113.2 ms** | **5.1x faster** |
+| **Home Shelf — Discover** | 119.2 ms | **26.2 ms** | **4.5x faster** |
+| **Library Grid** (Sort by Duration) | 121.7 ms | **30.0 ms** | **4.1x faster** |
+| **Custom Filtered Home Shelf** | 157.2 ms | **39.7 ms** | **4.0x faster** |
+| **Library Grid** (Filter by Genre) | 173.1 ms | **44.0 ms** | **3.9x faster** |
+| **Home Shelf — Continue Series** | 79.9 ms | **20.4 ms** | **3.9x faster** |
+| **Full Home Page** (All 7 Shelves) | 295.1 ms | **83.7 ms** | **3.5x faster** |
+| **User Yearly Listening Stats** | 788.0 ms | **227.0 ms** | **3.5x faster** |
+| **Server Startup DB Cleanup** | 100.1 ms | **29.1 ms** | **3.4x faster** |
+| **Library Stats Page** | 566.8 ms | **179.2 ms** | **3.2x faster** |
+| **Series Page** (Sort by Last Book Added) | 336.0 ms | **135.4 ms** | **2.5x faster** |
+| **Library Grid** (Deep Page, Offset 5,000) | 54.6 ms | **25.3 ms** | **2.2x faster** |
+| **Series Page** (Sort by Name / # of Books) | 245.9 / 373.0 ms | **138.6 / 214.8 ms** | **1.7–1.8x faster** |
+
+> [!TIP]
+> All SQLite PRAGMA defaults can be overridden via environment variables (`SQLITE_JOURNAL_MODE`, `SQLITE_SYNCHRONOUS`, `SQLITE_CACHE_SIZE`, `SQLITE_TEMP_STORE`, `SQLITE_MMAP_SIZE`, `SQLITE_BUSY_TIMEOUT`). If your `/config` volume sits on an NFSv3 network share that does not support WAL locking, set `SQLITE_JOURNAL_MODE=DELETE`.
 
 ---
 
