@@ -30,13 +30,9 @@ module.exports = {
     } else if (!user.permissions?.accessAllTags && user.permissions?.itemTagsSelected?.length) {
       replacements['userTagsSelected'] = user.permissions.itemTagsSelected
       if (user.permissions.selectedTagsNotAccessible) {
-        bookWhere.push(Sequelize.where(Sequelize.literal(`(SELECT count(*) FROM json_each(tags) WHERE json_valid(tags) AND json_each.value IN (:userTagsSelected))`), 0))
+        bookWhere.push(Sequelize.literal(`(tags IS NULL OR NOT json_valid(tags) OR NOT EXISTS (SELECT 1 FROM json_each(tags) WHERE json_each.value IN (:userTagsSelected)))`))
       } else {
-        bookWhere.push(
-          Sequelize.where(Sequelize.literal(`(SELECT count(*) FROM json_each(tags) WHERE json_valid(tags) AND json_each.value IN (:userTagsSelected))`), {
-            [Sequelize.Op.gte]: 1
-          })
-        )
+        bookWhere.push(Sequelize.literal(`(json_valid(tags) AND EXISTS (SELECT 1 FROM json_each(tags) WHERE json_each.value IN (:userTagsSelected)))`))
       }
     }
     return {
@@ -192,9 +188,9 @@ module.exports = {
     } else if (group === 'explicit') {
       mediaWhere['explicit'] = true
     } else if (['genres', 'tags', 'narrators'].includes(group)) {
-      mediaWhere[group] = Sequelize.where(Sequelize.literal(`(SELECT count(*) FROM json_each(${group}) WHERE json_valid(${group}) AND json_each.value = :filterValue)`), {
-        [Sequelize.Op.gte]: 1
-      })
+      const canFastPreFilter = typeof value === 'string' && value.length > 0 && !/["\\]/.test(value)
+      const preFilter = canFastPreFilter ? `(INSTR(${group}, :filterValue) > 0 OR INSTR(${group}, '\\u') > 0) AND ` : ''
+      mediaWhere[group] = Sequelize.literal(`(${preFilter}json_valid(${group}) AND EXISTS (SELECT 1 FROM json_each(${group}) WHERE json_each.value = :filterValue))`)
       replacements.filterValue = value
     } else if (group === 'publishers') {
       mediaWhere['publisher'] = value
@@ -304,6 +300,66 @@ module.exports = {
   },
 
   /**
+   * Fast covering-index SQL path for unfiltered collapsed-series calculation.
+   * Avoids touching the books table or libraryItems overflow blobs entirely.
+   *
+   * @param {string} libraryId
+   * @returns {Promise<{ booksToExclude: string[], bookSeriesToInclude: Array<{ id: string, numBooks: number, libraryItemIds: string[] }> }>}
+   */
+  async getCollapseSeriesBooksToExcludeFast(libraryId) {
+    const [rows] = await Database.sequelize.query(
+      `SELECT bs.id AS bsId, bs.seriesId, bs.bookId, li.id AS libraryItemId
+       FROM bookSeries bs
+       INNER JOIN series s ON s.id = bs.seriesId AND s.libraryId = :libraryId
+       INNER JOIN libraryItems li ON li.mediaId = bs.bookId AND li.mediaType = 'book' AND li.libraryId = :libraryId
+       ORDER BY bs.seriesId ASC, CAST(bs.sequence AS FLOAT) ASC NULLS LAST`,
+      {
+        replacements: { libraryId },
+        raw: true
+      }
+    )
+
+    const seriesGroups = new Map()
+    for (const row of rows) {
+      let group = seriesGroups.get(row.seriesId)
+      if (!group) {
+        group = []
+        seriesGroups.set(row.seriesId, group)
+      }
+      group.push(row)
+    }
+
+    const bookSeriesToInclude = []
+    const booksToIncludeSet = new Set()
+    const booksToExcludeSet = new Set()
+
+    for (const group of seriesGroups.values()) {
+      let found = false
+      const libraryItemIds = group.map((r) => r.libraryItemId)
+      const numBooks = group.length
+      for (const row of group) {
+        if (!found && !booksToIncludeSet.has(row.bookId)) {
+          booksToIncludeSet.add(row.bookId)
+          bookSeriesToInclude.push({
+            id: row.bsId,
+            numBooks,
+            libraryItemIds
+          })
+          booksToExcludeSet.delete(row.bookId)
+          found = true
+        } else if (!booksToIncludeSet.has(row.bookId)) {
+          booksToExcludeSet.add(row.bookId)
+        }
+      }
+    }
+
+    return {
+      booksToExclude: [...booksToExcludeSet],
+      bookSeriesToInclude
+    }
+  },
+
+  /**
    * When collapsing series get first book in each series
    * to know which books to exclude from primary query.
    * Additionally use this query to get the number of books in each series
@@ -322,7 +378,7 @@ module.exports = {
       include: [
         {
           model: Database.bookModel,
-          attributes: ['id', 'title'],
+          attributes: ['id'],
           through: {
             attributes: ['id', 'seriesId', 'bookId', 'sequence']
           },
@@ -333,26 +389,26 @@ module.exports = {
       order: [Sequelize.literal('CAST(`books.bookSeries.sequence` AS FLOAT) ASC NULLS LAST')]
     })
     const bookSeriesToInclude = []
-    const booksToInclude = []
-    let booksToExclude = []
+    const booksToIncludeSet = new Set()
+    const booksToExcludeSet = new Set()
     allSeries.forEach((s) => {
       let found = false
-      for (let book of s.books) {
-        if (!found && !booksToInclude.includes(book.id)) {
-          booksToInclude.push(book.id)
+      for (const book of s.books) {
+        if (!found && !booksToIncludeSet.has(book.id)) {
+          booksToIncludeSet.add(book.id)
           bookSeriesToInclude.push({
             id: book.bookSeries.id,
             numBooks: s.dataValues.numBooks,
             libraryItemIds: s.books?.map((b) => b.libraryItem.id) || []
           })
-          booksToExclude = booksToExclude.filter((bid) => bid !== book.id)
+          booksToExcludeSet.delete(book.id)
           found = true
-        } else if (!booksToExclude.includes(book.id) && !booksToInclude.includes(book.id)) {
-          booksToExclude.push(book.id)
+        } else if (!booksToIncludeSet.has(book.id)) {
+          booksToExcludeSet.add(book.id)
         }
       }
     })
-    return { booksToExclude, bookSeriesToInclude }
+    return { booksToExclude: [...booksToExcludeSet], bookSeriesToInclude }
   },
 
   clearCountCache(hook) {
@@ -560,32 +616,45 @@ module.exports = {
     // Handle collapsed series
     let collapseSeriesBookSeries = []
     if (collapseseries) {
-      let seriesBookWhere = null
-      let seriesWhere = null
-      if (filterGroup === 'progress') {
-        seriesWhere = this.getCollapseSeriesMediaProgressFilter(filterValue)
-      } else if (filterGroup === 'missing' && filterValue === 'authors') {
-        seriesWhere = {
-          ['$books.authors.id$']: null
-        }
+      let collapseResult
+      if (!filterGroup && !userPermissionBookWhere.bookWhere.length) {
+        collapseResult = await this.getCollapseSeriesBooksToExcludeFast(libraryId)
       } else {
-        seriesBookWhere = bookWhere
-      }
+        let seriesBookWhere = null
+        let seriesWhere = null
+        if (filterGroup === 'progress') {
+          seriesWhere = this.getCollapseSeriesMediaProgressFilter(filterValue)
+        } else if (filterGroup === 'missing' && filterValue === 'authors') {
+          seriesWhere = {
+            ['$books.authors.id$']: null
+          }
+        } else {
+          seriesBookWhere = bookWhere
+        }
 
-      const bookFindOptions = {
-        where: seriesBookWhere,
-        include: [
+        const collapseLibraryItemIncludes = filterGroup === 'feed-open' ? [{ model: Database.feedModel, required: true, attributes: [] }] : []
+        const collapseBookIncludes = [
           {
             model: Database.libraryItemModel,
+            attributes: ['id'],
             required: true,
             where: libraryItemWhere,
-            include: libraryItemIncludes
+            include: collapseLibraryItemIncludes
           },
-          authorInclude,
           ...bookIncludes
         ]
+        if (filterGroup === 'missing' && filterValue === 'authors') {
+          collapseBookIncludes.push(authorInclude)
+        }
+
+        const bookFindOptions = {
+          where: seriesBookWhere,
+          include: collapseBookIncludes
+        }
+        collapseResult = await this.getCollapseSeriesBooksToExclude(bookFindOptions, seriesWhere, replacements)
       }
-      const { booksToExclude, bookSeriesToInclude } = await this.getCollapseSeriesBooksToExclude(bookFindOptions, seriesWhere, replacements)
+
+      const { booksToExclude, bookSeriesToInclude } = collapseResult
       if (booksToExclude.length) {
         bookWhere.push({
           id: {
@@ -594,39 +663,154 @@ module.exports = {
         })
       }
       collapseSeriesBookSeries = bookSeriesToInclude
-      if (!bookAttributes?.include) bookAttributes = { include: [] }
 
-      // When collapsing series and sorting by title then use the series name instead of the book title
-      //  for this set an attribute "display_title" to use in sorting
-      if (global.ServerSettings.sortingIgnorePrefix) {
-        bookAttributes.include.push([Sequelize.literal(`IFNULL((SELECT s.nameIgnorePrefix FROM bookSeries AS bs, series AS s WHERE bs.seriesId = s.id AND bs.bookId = book.id AND bs.id IN (${bookSeriesToInclude.map((v) => `"${v.id}"`).join(', ')})), \`libraryItem\`.\`titleIgnorePrefix\`)`), 'display_title'])
-      } else {
-        bookAttributes.include.push([Sequelize.literal(`IFNULL((SELECT s.name FROM bookSeries AS bs, series AS s WHERE bs.seriesId = s.id AND bs.bookId = book.id AND bs.id IN (${bookSeriesToInclude.map((v) => `"${v.id}"`).join(', ')})), \`libraryItem\`.\`title\`)`), 'display_title'])
+      // Only compute display_title when sorting by title (avoids correlated subquery on other sorts)
+      if (sortBy === 'media.metadata.title') {
+        if (!bookAttributes?.include) bookAttributes = { include: [] }
+        const titleCol = global.ServerSettings.sortingIgnorePrefix ? '`libraryItem`.`titleIgnorePrefix`' : '`libraryItem`.`title`'
+        if (bookSeriesToInclude.length) {
+          const seriesNameCol = global.ServerSettings.sortingIgnorePrefix ? 's.nameIgnorePrefix' : 's.name'
+          bookAttributes.include.push([Sequelize.literal(`IFNULL((SELECT ${seriesNameCol} FROM bookSeries AS bs INNER JOIN series AS s ON bs.seriesId = s.id WHERE bs.bookId = book.id AND bs.id IN (${bookSeriesToInclude.map((v) => `"${v.id}"`).join(', ')})), ${titleCol})`), 'display_title'])
+        } else {
+          bookAttributes.include.push([Sequelize.literal(titleCol), 'display_title'])
+        }
       }
     }
 
-    const findOptions = {
-      where: bookWhere,
-      distinct: true,
-      attributes: bookAttributes,
-      replacements,
-      include: [
+    const useCountCache = !filterGroup && !userPermissionBookWhere.bookWhere.length
+    let books = []
+    let count = 0
+
+    if (limit && limit > 0) {
+      // 2-step ID-first selection + hydration avoids hauling large audioFiles/chapters/libraryFiles
+      // overflow blobs through SQLite sort temp B-trees and skipped OFFSET rows.
+      const step1LibraryItemIncludes = filterGroup === 'feed-open' ? [{ model: Database.feedModel, required: true, attributes: [] }] : []
+      const step1Includes = [
         {
           model: Database.libraryItemModel,
+          attributes: [],
           required: true,
           where: libraryItemWhere,
-          include: libraryItemIncludes
-        },
-        seriesInclude,
-        authorInclude,
-        ...bookIncludes
-      ],
-      order: sortOrder,
-      subQuery: false
+          include: step1LibraryItemIncludes
+        }
+      ]
+      if (!seriesInclude.separate) {
+        step1Includes.push({ ...seriesInclude, attributes: [] })
+      }
+      if (!authorInclude.separate) {
+        step1Includes.push({ ...authorInclude, attributes: [] })
+      }
+      for (const bi of bookIncludes) {
+        step1Includes.push({
+          ...bi,
+          attributes: [],
+          ...(bi.through ? { through: { attributes: [] } } : {})
+        })
+      }
+
+      const step1Attributes = bookAttributes?.include?.length ? ['id', ...bookAttributes.include] : ['id']
+      const countOptions = {
+        where: bookWhere,
+        distinct: true,
+        col: 'id',
+        replacements,
+        include: step1Includes,
+        subQuery: false
+      }
+
+      const getCount = async () => {
+        if (useCountCache) {
+          const countCacheKey = stringifySequelizeQuery(countOptions)
+          if (!countCache.has(countCacheKey)) {
+            const c = await Database.bookModel.count(countOptions)
+            countCache.set(countCacheKey, c)
+          }
+          return countCache.get(countCacheKey)
+        }
+        return Database.bookModel.count(countOptions)
+      }
+
+      const [selection, totalCount] = await Promise.all([
+        Database.bookModel.findAll({
+          attributes: step1Attributes,
+          where: bookWhere,
+          replacements,
+          include: step1Includes,
+          order: sortOrder,
+          limit,
+          offset,
+          subQuery: false,
+          raw: true
+        }),
+        getCount()
+      ])
+      count = totalCount
+
+      const selectedIds = []
+      const seenIds = new Set()
+      for (const row of selection) {
+        if (row.id && !seenIds.has(row.id)) {
+          seenIds.add(row.id)
+          selectedIds.push(row.id)
+        }
+      }
+
+      if (selectedIds.length) {
+        const hydrateBookIncludes = [
+          {
+            model: Database.libraryItemModel,
+            required: true,
+            where: { libraryId },
+            include: libraryItemIncludes
+          },
+          seriesInclude,
+          authorInclude
+        ]
+        if (filterGroup === 'series' && filterValue && filterValue !== 'no-series') {
+          hydrateBookIncludes.push(...bookIncludes)
+        }
+
+        const hydratedBooks = await Database.bookModel.findAll({
+          where: {
+            id: {
+              [Sequelize.Op.in]: selectedIds
+            }
+          },
+          include: hydrateBookIncludes,
+          subQuery: false
+        })
+
+        const booksById = new Map(hydratedBooks.map((b) => [b.id, b]))
+        books = selectedIds.map((id) => booksById.get(id)).filter(Boolean)
+      }
+    } else {
+      const findOptions = {
+        where: bookWhere,
+        distinct: true,
+        attributes: bookAttributes,
+        replacements,
+        include: [
+          {
+            model: Database.libraryItemModel,
+            required: true,
+            where: libraryItemWhere,
+            include: libraryItemIncludes
+          },
+          seriesInclude,
+          authorInclude,
+          ...bookIncludes
+        ],
+        order: sortOrder,
+        subQuery: false
+      }
+
+      const findAndCountAll = process.env.QUERY_PROFILING ? profile(this.findAndCountAll) : this.findAndCountAll
+      const result = await findAndCountAll(findOptions, limit, offset, useCountCache)
+      books = result.rows
+      count = result.count
     }
 
-    const findAndCountAll = process.env.QUERY_PROFILING ? profile(this.findAndCountAll) : this.findAndCountAll
-    const { rows: books, count } = await findAndCountAll(findOptions, limit, offset, !filterGroup && !userPermissionBookWhere.bookWhere.length)
+    const collapseSeriesMap = collapseseries && collapseSeriesBookSeries.length ? new Map(collapseSeriesBookSeries.map((cbs) => [cbs.id, cbs])) : null
 
     const libraryItems = books.map((bookExpanded) => {
       const libraryItem = bookExpanded.libraryItem
@@ -656,10 +840,10 @@ module.exports = {
       delete book.bookAuthors
 
       // For showing details of collapsed series
-      if (collapseseries && book.series?.length) {
-        const collapsedSeries = book.series.find((bs) => collapseSeriesBookSeries.some((cbs) => cbs.id === bs.bookSeries.id))
+      if (collapseSeriesMap && book.series?.length) {
+        const collapsedSeries = book.series.find((bs) => collapseSeriesMap.has(bs.bookSeries.id))
         if (collapsedSeries) {
-          const collapseSeriesObj = collapseSeriesBookSeries.find((csbs) => csbs.id === collapsedSeries.bookSeries.id)
+          const collapseSeriesObj = collapseSeriesMap.get(collapsedSeries.bookSeries.id)
           libraryItem.collapsedSeries = {
             id: collapsedSeries.id,
             name: collapsedSeries.name,
@@ -714,43 +898,171 @@ module.exports = {
     }
 
     const bookWhere = []
-    // TODO: Permissions should also be applied to subqueries
     // User permissions
     const userPermissionBookWhere = this.getUserPermissionBookWhereQuery(user)
     bookWhere.push(...userPermissionBookWhere.bookWhere)
 
-    let includeAttributes = [[Sequelize.literal('(SELECT max(mp.updatedAt) FROM bookSeries bs, mediaProgresses mp WHERE mp.mediaItemId = bs.bookId AND mp.userId = :userId AND bs.seriesId = series.id)'), 'recent_progress']]
-    let booksNotFinishedQuery = `SELECT count(*) FROM bookSeries bs LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = bs.bookId AND mp.userId = :userId WHERE bs.seriesId = series.id AND (mp.isFinished = 0 OR mp.isFinished IS NULL)`
+    const hiddenSeriesIds = user.extraData?.seriesHideFromContinueListening || []
+    const onlyLater = !!library.settings.onlyShowLaterBooksInContinueSeries
 
-    if (library.settings.onlyShowLaterBooksInContinueSeries) {
-      const maxSequenceQuery = `(SELECT CAST(max(bs.sequence) as FLOAT) FROM bookSeries bs, mediaProgresses mp WHERE mp.mediaItemId = bs.bookId AND mp.isFinished = 1 AND mp.userId = :userId AND bs.seriesId = series.id)`
-      includeAttributes.push([Sequelize.literal(`${maxSequenceQuery}`), 'maxSequence'])
-
-      booksNotFinishedQuery = booksNotFinishedQuery + ` AND CAST(bs.sequence as FLOAT) > ${maxSequenceQuery}`
+    const cteReplacements = {
+      libraryId,
+      userId: user.id
+    }
+    let hiddenClause = ''
+    if (hiddenSeriesIds.length) {
+      cteReplacements.hiddenSeriesIds = hiddenSeriesIds
+      hiddenClause = ' AND s.id NOT IN (:hiddenSeriesIds)'
     }
 
-    const { rows: series, count } = await Database.seriesModel.findAndCountAll({
-      where: [
+    const laterWhereClause = onlyLater
+      ? `WHERE EXISTS (
+           SELECT 1
+           FROM bookSeries bs2
+           LEFT OUTER JOIN mediaProgresses mp2 ON mp2.mediaItemId = bs2.bookId AND mp2.userId = :userId
+           WHERE bs2.seriesId = sp.seriesId
+             AND (mp2.isFinished = 0 OR mp2.isFinished IS NULL)
+             AND CAST(bs2.sequence AS FLOAT) > sp.max_seq
+         )`
+      : ''
+
+    // Single grouped CTE pass replaces 4 correlated subqueries executed twice by findAndCountAll
+    const [matchingSeriesRows] = await Database.sequelize.query(
+      `WITH series_progress AS (
+         SELECT
+           s.id AS seriesId,
+           MAX(mp.updatedAt) AS recent_progress,
+           SUM(CASE WHEN mp.isFinished = 1 THEN 1 ELSE 0 END) AS finished_cnt,
+           SUM(CASE WHEN mp.isFinished = 0 AND mp.currentTime > 0 THEN 1 ELSE 0 END) AS in_progress_cnt,
+           SUM(CASE WHEN mp.isFinished = 0 OR mp.isFinished IS NULL THEN 1 ELSE 0 END) AS unfinished_cnt,
+           MAX(CASE WHEN mp.isFinished = 1 THEN CAST(bs.sequence AS FLOAT) END) AS max_seq
+         FROM series s
+         INNER JOIN bookSeries bs ON bs.seriesId = s.id
+         LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = bs.bookId AND mp.userId = :userId
+         WHERE s.libraryId = :libraryId${hiddenClause}
+         GROUP BY s.id
+         HAVING finished_cnt >= 1 AND in_progress_cnt = 0 AND unfinished_cnt >= 1
+       )
+       SELECT sp.seriesId, sp.recent_progress, sp.max_seq
+       FROM series_progress sp
+       ${laterWhereClause}
+       ORDER BY sp.recent_progress DESC`,
+      {
+        replacements: cteReplacements,
+        raw: true
+      }
+    )
+
+    const count = matchingSeriesRows.length
+    if (!count) {
+      return { libraryItems: [], count: 0 }
+    }
+
+    const startIdx = offset || 0
+    const pageRows = limit ? matchingSeriesRows.slice(startIdx, startIdx + limit) : matchingSeriesRows.slice(startIdx)
+    if (!pageRows.length) {
+      return { libraryItems: [], count }
+    }
+
+    const pageSeriesIds = pageRows.map((r) => r.seriesId)
+    const maxSeqBySeriesId = new Map(pageRows.map((r) => [r.seriesId, r.max_seq]))
+
+    // Fast path for unrestricted users: select ONLY the 1 next unfinished book per series (<= limit books total)
+    if (!bookWhere.length) {
+      const [candidateRows] = await Database.sequelize.query(
+        `SELECT bs.seriesId, s.name AS seriesName, bs.bookId, bs.sequence
+         FROM bookSeries bs
+         INNER JOIN series s ON s.id = bs.seriesId
+         LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = bs.bookId AND mp.userId = :userId
+         WHERE bs.seriesId IN (:pageSeriesIds)
+           AND (mp.isFinished IS NULL OR mp.isFinished = 0)
+         ORDER BY bs.seriesId ASC, CAST(bs.sequence AS FLOAT) ASC NULLS LAST`,
         {
-          id: {
-            [Sequelize.Op.notIn]: user.extraData?.seriesHideFromContinueListening || []
+          replacements: {
+            userId: user.id,
+            pageSeriesIds
           },
-          libraryId
+          raw: true
+        }
+      )
+
+      const nextBookBySeriesId = new Map()
+      for (const row of candidateRows) {
+        if (nextBookBySeriesId.has(row.seriesId)) continue
+        if (onlyLater) {
+          const maxSeq = maxSeqBySeriesId.get(row.seriesId)
+          if (!(parseFloat(row.sequence) > maxSeq)) continue
+        }
+        nextBookBySeriesId.set(row.seriesId, row)
+      }
+
+      const selectedEntries = pageSeriesIds.map((sid) => nextBookBySeriesId.get(sid)).filter(Boolean)
+      if (!selectedEntries.length) {
+        return { libraryItems: [], count }
+      }
+
+      const selectedBookIds = [...new Set(selectedEntries.map((e) => e.bookId))]
+      const hydratedBooks = await Database.bookModel.findAll({
+        where: {
+          id: {
+            [Sequelize.Op.in]: selectedBookIds
+          }
         },
-        // TODO: Simplify queries
-        // Has at least 1 book finished
-        Sequelize.where(Sequelize.literal(`(SELECT count(*) FROM mediaProgresses mp, bookSeries bs WHERE bs.seriesId = series.id AND mp.mediaItemId = bs.bookId AND mp.userId = :userId AND mp.isFinished = 1)`), {
-          [Sequelize.Op.gte]: 1
-        }),
-        // Has at least 1 book not finished (that has a sequence number higher than the highest already read, if library config is toggled)
-        Sequelize.where(Sequelize.literal(`(${booksNotFinishedQuery})`), {
-          [Sequelize.Op.gte]: 1
-        }),
-        // Has no books in progress
-        Sequelize.where(Sequelize.literal(`(SELECT count(*) FROM mediaProgresses mp, bookSeries bs WHERE mp.mediaItemId = bs.bookId AND mp.userId = :userId AND bs.seriesId = series.id AND mp.isFinished = 0 AND mp.currentTime > 0)`), 0)
-      ],
-      attributes: {
-        include: includeAttributes
+        include: [
+          {
+            model: Database.libraryItemModel,
+            include: libraryItemIncludes
+          },
+          {
+            model: Database.bookAuthorModel,
+            attributes: ['authorId', 'createdAt'],
+            include: {
+              model: Database.authorModel,
+              attributes: ['id', 'name']
+            },
+            order: [['createdAt', 'ASC']],
+            separate: true
+          }
+        ],
+        subQuery: false
+      })
+
+      const booksById = new Map(hydratedBooks.map((b) => [b.id, b]))
+      const libraryItems = selectedEntries
+        .map((entry) => {
+          const book = booksById.get(entry.bookId)
+          if (!book?.libraryItem) return null
+          const libraryItem = book.libraryItem
+          delete book.libraryItem
+
+          book.authors = book.bookAuthors?.map((ba) => ba.author) || []
+          delete book.bookAuthors
+          book.series = []
+
+          libraryItem.series = {
+            id: entry.seriesId,
+            name: entry.seriesName,
+            sequence: entry.sequence
+          }
+          if (libraryItem.feeds?.length) {
+            libraryItem.rssFeed = libraryItem.feeds[0]
+          }
+          libraryItem.media = book
+          return libraryItem
+        })
+        .filter(Boolean)
+
+      return {
+        libraryItems,
+        count
+      }
+    }
+
+    const hydratedSeries = await Database.seriesModel.findAll({
+      where: {
+        id: {
+          [Sequelize.Op.in]: pageSeriesIds
+        }
       },
       replacements: {
         userId: user.id,
@@ -791,22 +1103,22 @@ module.exports = {
           ]
         }
       },
-      order: [[Sequelize.literal('recent_progress DESC')]],
-      distinct: true,
-      subQuery: false,
-      limit,
-      offset
+      subQuery: false
     })
 
-    const libraryItems = series
+    const seriesById = new Map(hydratedSeries.map((s) => [s.id, s]))
+    const orderedSeries = pageSeriesIds.map((id) => seriesById.get(id)).filter(Boolean)
+
+    const libraryItems = orderedSeries
       .map((s) => {
         if (!s.bookSeries.length) return null // this is only possible if user has restricted books in series
 
         let bookIndex = 0
         // if the library setting is toggled, only show later entries in series, otherwise skip
-        if (library.settings.onlyShowLaterBooksInContinueSeries) {
+        if (onlyLater) {
+          const maxSeq = maxSeqBySeriesId.get(s.id)
           bookIndex = s.bookSeries.findIndex(function (b) {
-            return parseFloat(b.dataValues.sequence) > s.dataValues.maxSequence
+            return parseFloat(b.dataValues.sequence) > maxSeq
           })
           if (bookIndex === -1) {
             // no later books than maxSequence
@@ -852,13 +1164,13 @@ module.exports = {
   async getDiscoverLibraryItems(libraryId, user, include, limit) {
     const userPermissionBookWhere = this.getUserPermissionBookWhereQuery(user)
 
-    // Step 1: Get the first book of every series that hasnt been started yet
+    // Step 1: Get the first book of up to `limit` random series that haven't been started yet
     const seriesNotStarted = await Database.seriesModel.findAll({
       where: [
         {
           libraryId
         },
-        Sequelize.where(Sequelize.literal(`(SELECT count(*) FROM bookSeries bs LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = bs.bookId WHERE bs.seriesId = series.id AND mp.userId = :userId AND (mp.isFinished = 1 OR mp.currentTime > 0))`), 0)
+        Sequelize.literal(`NOT EXISTS (SELECT 1 FROM bookSeries bs INNER JOIN mediaProgresses mp ON mp.mediaItemId = bs.bookId WHERE bs.seriesId = series.id AND mp.userId = :userId AND (mp.isFinished = 1 OR mp.currentTime > 0))`)
       ],
       replacements: {
         userId: user.id,
@@ -872,6 +1184,7 @@ module.exports = {
         required: true,
         include: {
           model: Database.bookModel,
+          attributes: ['id'],
           where: userPermissionBookWhere.bookWhere
         },
         order: [[Sequelize.literal('CAST(sequence AS FLOAT) ASC NULLS LAST')]],
@@ -892,6 +1205,15 @@ module.exports = {
       })
     }
 
+    const seriesFilterOr = [Sequelize.literal(`NOT EXISTS (SELECT 1 FROM bookSeries bs WHERE bs.bookId = book.id)`)]
+    if (booksFromSeriesToInclude.length) {
+      seriesFilterOr.push({
+        id: {
+          [Sequelize.Op.in]: booksFromSeriesToInclude
+        }
+      })
+    }
+
     const discoverWhere = [
       {
         '$mediaProgresses.isFinished$': {
@@ -900,14 +1222,7 @@ module.exports = {
         '$mediaProgresses.currentTime$': {
           [Sequelize.Op.or]: [null, 0]
         },
-        [Sequelize.Op.or]: [
-          Sequelize.where(Sequelize.literal(`(SELECT COUNT(*) FROM bookSeries bs where bs.bookId = book.id)`), 0),
-          {
-            id: {
-              [Sequelize.Op.in]: booksFromSeriesToInclude
-            }
-          }
-        ]
+        [Sequelize.Op.or]: seriesFilterOr
       },
       ...userPermissionBookWhere.bookWhere
     ]
@@ -915,12 +1230,14 @@ module.exports = {
     const baseDiscoverInclude = [
       {
         model: Database.libraryItemModel,
+        attributes: [],
         where: {
           libraryId
         }
       },
       {
         model: Database.mediaProgressModel,
+        attributes: [],
         where: {
           userId: user.id
         },
@@ -928,35 +1245,42 @@ module.exports = {
       }
     ]
 
-    // Step 2a: Count with lightweight includes only
-    const count = await Database.bookModel.count({
-      where: discoverWhere,
-      replacements: userPermissionBookWhere.replacements,
-      include: baseDiscoverInclude,
-      distinct: true,
-      col: 'id',
-      subQuery: false
-    })
-
-    // Step 2b: Select random IDs with lightweight includes only
-    const randomSelection = await Database.bookModel.findAll({
+    // Step 2a+2b: Single lightweight ID scan replaces double full-scan + ORDER BY RANDOM() temp B-tree
+    const eligibleRows = await Database.bookModel.findAll({
       attributes: ['id'],
       where: discoverWhere,
       replacements: userPermissionBookWhere.replacements,
       include: baseDiscoverInclude,
       subQuery: false,
-      distinct: true,
-      limit,
-      order: Database.sequelize.random()
+      raw: true
     })
 
-    const selectedIds = randomSelection.map((b) => b.id).filter(Boolean)
-    if (!selectedIds.length) {
-      return {
-        libraryItems: [],
-        count
+    const uniqueEligibleIds = []
+    const seenEligible = new Set()
+    for (const row of eligibleRows) {
+      if (row.id && !seenEligible.has(row.id)) {
+        seenEligible.add(row.id)
+        uniqueEligibleIds.push(row.id)
       }
     }
+
+    const count = uniqueEligibleIds.length
+    if (!count) {
+      return {
+        libraryItems: [],
+        count: 0
+      }
+    }
+
+    // Partial Fisher-Yates shuffle to pick `limit` uniform random IDs in O(limit)
+    const sampleSize = Math.min(limit || count, count)
+    for (let i = 0; i < sampleSize; i++) {
+      const j = i + Math.floor(Math.random() * (count - i))
+      const tmp = uniqueEligibleIds[i]
+      uniqueEligibleIds[i] = uniqueEligibleIds[j]
+      uniqueEligibleIds[j] = tmp
+    }
+    const selectedIds = uniqueEligibleIds.slice(0, sampleSize)
 
     // Step 2c: Hydrate selected IDs with full metadata for API response
     const books = await Database.bookModel.findAll({
@@ -1100,59 +1424,121 @@ module.exports = {
 
     const matchTitle = textSearchQuery.matchExpression('book.title')
     const matchSubtitle = textSearchQuery.matchExpression('book.subtitle')
+    const matchJsonValue = textSearchQuery.matchExpression('json_each.value')
+    const matchName = textSearchQuery.matchExpression('name')
+    const canPreFilterJson = typeof query === 'string' && query.length > 0 && !/["\\]/.test(query)
+    const jsonPreFilter = (col) => (canPreFilterJson ? `(${textSearchQuery.matchExpression(col)} OR INSTR(${col}, '\\u') > 0) AND ` : '')
 
-    // Search title, subtitle, asin, isbn
-    const books = await Database.bookModel.findAll({
-      where: [
-        {
-          [Sequelize.Op.or]: [
-            Sequelize.literal(matchTitle),
-            Sequelize.literal(matchSubtitle),
-            {
-              asin: {
-                [Sequelize.Op.substring]: query
+    // Execute all 6 independent search queries concurrently
+    const [books, [narratorResults], [tagResults], [genreResults], allSeries, authorMatches] = await Promise.all([
+      // Search title, subtitle, asin, isbn
+      Database.bookModel.findAll({
+        where: [
+          {
+            [Sequelize.Op.or]: [
+              Sequelize.literal(matchTitle),
+              Sequelize.literal(matchSubtitle),
+              {
+                asin: {
+                  [Sequelize.Op.substring]: query
+                }
+              },
+              {
+                isbn: {
+                  [Sequelize.Op.substring]: query
+                }
               }
+            ]
+          },
+          ...userPermissionBookWhere.bookWhere
+        ],
+        replacements: userPermissionBookWhere.replacements,
+        include: [
+          {
+            model: Database.libraryItemModel,
+            where: {
+              libraryId: library.id
+            }
+          },
+          {
+            model: Database.bookSeriesModel,
+            include: {
+              model: Database.seriesModel
             },
+            separate: true
+          },
+          {
+            model: Database.bookAuthorModel,
+            include: {
+              model: Database.authorModel
+            },
+            separate: true
+          }
+        ],
+        subQuery: false,
+        distinct: true,
+        limit,
+        offset
+      }),
+      // Search narrators
+      Database.sequelize.query(`SELECT value, count(*) AS numBooks FROM books b INNER JOIN libraryItems li ON b.id = li.mediaId AND li.mediaType = 'book' AND li.libraryId = :libraryId, json_each(b.narrators) WHERE ${jsonPreFilter('b.narrators')}json_valid(b.narrators) AND ${matchJsonValue} GROUP BY value LIMIT :limit OFFSET :offset;`, {
+        replacements: {
+          libraryId: library.id,
+          limit,
+          offset
+        },
+        raw: true
+      }),
+      // Search tags
+      Database.sequelize.query(`SELECT value, count(*) AS numItems FROM books b INNER JOIN libraryItems li ON b.id = li.mediaId AND li.mediaType = 'book' AND li.libraryId = :libraryId, json_each(b.tags) WHERE ${jsonPreFilter('b.tags')}json_valid(b.tags) AND ${matchJsonValue} GROUP BY value ORDER BY numItems DESC LIMIT :limit OFFSET :offset;`, {
+        replacements: {
+          libraryId: library.id,
+          limit,
+          offset
+        },
+        raw: true
+      }),
+      // Search genres
+      Database.sequelize.query(`SELECT value, count(*) AS numItems FROM books b INNER JOIN libraryItems li ON b.id = li.mediaId AND li.mediaType = 'book' AND li.libraryId = :libraryId, json_each(b.genres) WHERE ${jsonPreFilter('b.genres')}json_valid(b.genres) AND ${matchJsonValue} GROUP BY value ORDER BY numItems DESC LIMIT :limit OFFSET :offset;`, {
+        replacements: {
+          libraryId: library.id,
+          limit,
+          offset
+        },
+        raw: true
+      }),
+      // Search series
+      Database.seriesModel.findAll({
+        where: {
+          [Sequelize.Op.and]: [
+            Sequelize.literal(matchName),
             {
-              isbn: {
-                [Sequelize.Op.substring]: query
-              }
+              libraryId: library.id
             }
           ]
         },
-        ...userPermissionBookWhere.bookWhere
-      ],
-      replacements: userPermissionBookWhere.replacements,
-      include: [
-        {
-          model: Database.libraryItemModel,
-          where: {
-            libraryId: library.id
-          }
-        },
-        {
+        replacements: userPermissionBookWhere.replacements,
+        include: {
+          separate: true,
           model: Database.bookSeriesModel,
           include: {
-            model: Database.seriesModel
-          },
-          separate: true
+            model: Database.bookModel,
+            where: userPermissionBookWhere.bookWhere,
+            include: {
+              model: Database.libraryItemModel
+            }
+          }
         },
-        {
-          model: Database.bookAuthorModel,
-          include: {
-            model: Database.authorModel
-          },
-          separate: true
-        }
-      ],
-      subQuery: false,
-      distinct: true,
-      limit,
-      offset
-    })
+        subQuery: false,
+        distinct: true,
+        limit,
+        offset
+      }),
+      // Search authors
+      authorFilters.search(library.id, textSearchQuery, limit, offset)
+    ])
 
     const itemMatches = []
-
     for (const book of books) {
       const libraryItem = book.libraryItem
       delete book.libraryItem
@@ -1174,106 +1560,37 @@ module.exports = {
       })
     }
 
-    const matchJsonValue = textSearchQuery.matchExpression('json_each.value')
+    const narratorMatches = narratorResults.map((row) => ({
+      name: row.value,
+      numBooks: row.numBooks
+    }))
 
-    // Search narrators
-    const narratorMatches = []
-    const [narratorResults] = await Database.sequelize.query(`SELECT value, count(*) AS numBooks FROM books b, libraryItems li, json_each(b.narrators) WHERE json_valid(b.narrators) AND ${matchJsonValue} AND b.id = li.mediaId AND li.libraryId = :libraryId GROUP BY value LIMIT :limit OFFSET :offset;`, {
-      replacements: {
-        libraryId: library.id,
-        limit,
-        offset
-      },
-      raw: true
-    })
-    for (const row of narratorResults) {
-      narratorMatches.push({
-        name: row.value,
-        numBooks: row.numBooks
-      })
-    }
+    const tagMatches = tagResults.map((row) => ({
+      name: row.value,
+      numItems: row.numItems
+    }))
 
-    // Search tags
-    const tagMatches = []
-    const [tagResults] = await Database.sequelize.query(`SELECT value, count(*) AS numItems FROM books b, libraryItems li, json_each(b.tags) WHERE json_valid(b.tags) AND ${matchJsonValue} AND b.id = li.mediaId AND li.libraryId = :libraryId GROUP BY value ORDER BY numItems DESC LIMIT :limit OFFSET :offset;`, {
-      replacements: {
-        libraryId: library.id,
-        limit,
-        offset
-      },
-      raw: true
-    })
-    for (const row of tagResults) {
-      tagMatches.push({
-        name: row.value,
-        numItems: row.numItems
-      })
-    }
+    const genreMatches = genreResults.map((row) => ({
+      name: row.value,
+      numItems: row.numItems
+    }))
 
-    // Search genres
-    const genreMatches = []
-    const [genreResults] = await Database.sequelize.query(`SELECT value, count(*) AS numItems FROM books b, libraryItems li, json_each(b.genres) WHERE json_valid(b.genres) AND ${matchJsonValue} AND b.id = li.mediaId AND li.libraryId = :libraryId GROUP BY value ORDER BY numItems DESC LIMIT :limit OFFSET :offset;`, {
-      replacements: {
-        libraryId: library.id,
-        limit,
-        offset
-      },
-      raw: true
-    })
-    for (const row of genreResults) {
-      genreMatches.push({
-        name: row.value,
-        numItems: row.numItems
-      })
-    }
-
-    // Search series
-    const matchName = textSearchQuery.matchExpression('name')
-    const allSeries = await Database.seriesModel.findAll({
-      where: {
-        [Sequelize.Op.and]: [
-          Sequelize.literal(matchName),
-          {
-            libraryId: library.id
-          }
-        ]
-      },
-      replacements: userPermissionBookWhere.replacements,
-      include: {
-        separate: true,
-        model: Database.bookSeriesModel,
-        include: {
-          model: Database.bookModel,
-          where: userPermissionBookWhere.bookWhere,
-          include: {
-            model: Database.libraryItemModel
-          }
-        }
-      },
-      subQuery: false,
-      distinct: true,
-      limit,
-      offset
-    })
     const seriesMatches = []
     for (const series of allSeries) {
-      const books = series.bookSeries.map((bs) => {
+      const booksInSeries = series.bookSeries.map((bs) => {
         const libraryItem = bs.book.libraryItem
         libraryItem.media = bs.book
         libraryItem.media.authors = []
         libraryItem.media.series = []
         return libraryItem.toOldJSON()
       })
-      if (books.length) {
+      if (booksInSeries.length) {
         seriesMatches.push({
           series: series.toOldJSON(),
-          books
+          books: booksInSeries
         })
       }
     }
-
-    // Search authors
-    const authorMatches = await authorFilters.search(library.id, textSearchQuery, limit, offset)
 
     return {
       book: itemMatches,
@@ -1389,9 +1706,9 @@ module.exports = {
       replacements.filterGenres = filter.genres
       if (filter.genresMatch === 'all') {
         replacements.filterGenresCount = filter.genres.length
-        bookWhere.push(Sequelize.literal(`(SELECT count(DISTINCT json_each.value) FROM json_each(book.genres) WHERE json_valid(book.genres) AND json_each.value IN (:filterGenres)) = :filterGenresCount`))
+        bookWhere.push(Sequelize.literal(`(COALESCE(json_valid(book.genres), 0) = 1 AND (SELECT count(DISTINCT json_each.value) FROM json_each(book.genres) WHERE json_each.value IN (:filterGenres)) = :filterGenresCount)`))
       } else {
-        bookWhere.push(Sequelize.literal(`(SELECT count(*) FROM json_each(book.genres) WHERE json_valid(book.genres) AND json_each.value IN (:filterGenres)) >= 1`))
+        bookWhere.push(Sequelize.literal(`(COALESCE(json_valid(book.genres), 0) = 1 AND EXISTS (SELECT 1 FROM json_each(book.genres) WHERE json_each.value IN (:filterGenres)))`))
       }
     }
 
@@ -1400,9 +1717,9 @@ module.exports = {
       replacements.filterTags = filter.tags
       if (filter.tagsMatch === 'all') {
         replacements.filterTagsCount = filter.tags.length
-        bookWhere.push(Sequelize.literal(`(SELECT count(DISTINCT json_each.value) FROM json_each(book.tags) WHERE json_valid(book.tags) AND json_each.value IN (:filterTags)) = :filterTagsCount`))
+        bookWhere.push(Sequelize.literal(`(COALESCE(json_valid(book.tags), 0) = 1 AND (SELECT count(DISTINCT json_each.value) FROM json_each(book.tags) WHERE json_each.value IN (:filterTags)) = :filterTagsCount)`))
       } else {
-        bookWhere.push(Sequelize.literal(`(SELECT count(*) FROM json_each(book.tags) WHERE json_valid(book.tags) AND json_each.value IN (:filterTags)) >= 1`))
+        bookWhere.push(Sequelize.literal(`(COALESCE(json_valid(book.tags), 0) = 1 AND EXISTS (SELECT 1 FROM json_each(book.tags) WHERE json_each.value IN (:filterTags)))`))
       }
     }
 
@@ -1411,9 +1728,9 @@ module.exports = {
       replacements.filterNarrators = filter.narrators
       if (filter.narratorsMatch === 'all') {
         replacements.filterNarratorsCount = filter.narrators.length
-        bookWhere.push(Sequelize.literal(`(SELECT count(DISTINCT json_each.value) FROM json_each(book.narrators) WHERE json_valid(book.narrators) AND json_each.value IN (:filterNarrators)) = :filterNarratorsCount`))
+        bookWhere.push(Sequelize.literal(`(COALESCE(json_valid(book.narrators), 0) = 1 AND (SELECT count(DISTINCT json_each.value) FROM json_each(book.narrators) WHERE json_each.value IN (:filterNarrators)) = :filterNarratorsCount)`))
       } else {
-        bookWhere.push(Sequelize.literal(`(SELECT count(*) FROM json_each(book.narrators) WHERE json_valid(book.narrators) AND json_each.value IN (:filterNarrators)) >= 1`))
+        bookWhere.push(Sequelize.literal(`(COALESCE(json_valid(book.narrators), 0) = 1 AND EXISTS (SELECT 1 FROM json_each(book.narrators) WHERE json_each.value IN (:filterNarrators)))`))
       }
     }
 

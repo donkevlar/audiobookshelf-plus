@@ -23,6 +23,19 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.10] — 2026-12-06
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.10` (`donkevlar/audiobookshelf:2.38.0-epub3.10`)
+
+### Improved
+- **Large-Library SQLite Database Performance**:
+  - Enabled performance-tuned SQLite PRAGMA defaults (`WAL` journal mode with safe fallback, `synchronous = NORMAL` in WAL, `64 MB` page cache, `MEMORY` temp store, `256 MB` mmap, `10s` busy timeout, and `PRAGMA optimize` on disconnect — all overridable via `SQLITE_*` env vars).
+  - Added 24 non-breaking `idx_absplus_*` composite/covering indexes across `playbackSessions`, `mediaProgresses`, `series`, `authors`, `libraryItems`, `books`, `collectionBooks`, `playlistMediaItems`, and `feeds` without touching upstream migrations or table schemas.
+  - Rewrote collapsed-series queries (`collapseseries=1`), 2-step ID-first library pagination, `Continue Series` (single CTE + single-book hydration), `Discover` (single-scan Fisher-Yates sampling), `Authors` (pure SQL `COUNT`/`ORDER BY`/`LIMIT`), `Narrators` (SQL `json_each` aggregation), `FilterData` (raw SQL + parallel probes), `Series` (separated joins + blob exclusion), `Search` / `Stats` (parallel execution + JSON pre-filtering), and `UserStats` (indexed queries + batched cover checks).
+
+---
+
 ## [v2.38.0+epub3.9] — 2026-12-04
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

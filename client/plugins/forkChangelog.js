@@ -6,6 +6,19 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.10',
+    version: '2.38.0+epub3.10',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-06T05:15:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Improved
+- **Large-Library Database Performance:** Tuned SQLite defaults (\`WAL\`, 64 MB page cache, in-memory temp store, 256 MB mmap, 10s busy timeout), added 24 safe non-breaking indexes, and optimized collapsed series, Home shelves (Continue Series / Discover / Custom Filters), Authors, Narrators, Series, FilterData, Search, Stats, and User Stats queries for multi-x speedups on large libraries.`
+  },
+  {
     name: 'v2.38.0+epub3.9',
     version: '2.38.0+epub3.9',
     isFork: true,

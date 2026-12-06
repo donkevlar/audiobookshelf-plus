@@ -1247,17 +1247,20 @@ class LibraryController {
    * @param {Response} res
    */
   async stats(req, res) {
-    const stats = {
-      largestItems: await libraryItemFilters.getLargestItems(req.library.id, 10)
-    }
+    const stats = {}
 
     if (req.library.mediaType === 'book') {
-      const authors = await authorFilters.getAuthorsWithCount(req.library.id, 10)
-      const genres = await libraryItemsBookFilters.getGenresWithCount(req.library.id)
-      const bookStats = await libraryItemsBookFilters.getBookLibraryStats(req.library.id)
-      const longestBooks = await libraryItemsBookFilters.getLongestBooks(req.library.id, 10)
+      const [largestItems, authors, genres, bookStats, longestBooks, totalAuthors] = await Promise.all([
+        libraryItemFilters.getLargestItems(req.library.id, 10),
+        authorFilters.getAuthorsWithCount(req.library.id, 10),
+        libraryItemsBookFilters.getGenresWithCount(req.library.id),
+        libraryItemsBookFilters.getBookLibraryStats(req.library.id),
+        libraryItemsBookFilters.getLongestBooks(req.library.id, 10),
+        authorFilters.getAuthorsTotalCount(req.library.id)
+      ])
 
-      stats.totalAuthors = await authorFilters.getAuthorsTotalCount(req.library.id)
+      stats.largestItems = largestItems
+      stats.totalAuthors = totalAuthors
       stats.authorsWithCount = authors
       stats.totalGenres = genres.length
       stats.genresWithCount = genres
@@ -1267,10 +1270,14 @@ class LibraryController {
       stats.totalDuration = bookStats.totalDuration
       stats.numAudioTracks = bookStats.numAudioFiles
     } else {
-      const genres = await libraryItemsPodcastFilters.getGenresWithCount(req.library.id)
-      const podcastStats = await libraryItemsPodcastFilters.getPodcastLibraryStats(req.library.id)
-      const longestPodcasts = await libraryItemsPodcastFilters.getLongestPodcasts(req.library.id, 10)
+      const [largestItems, genres, podcastStats, longestPodcasts] = await Promise.all([
+        libraryItemFilters.getLargestItems(req.library.id, 10),
+        libraryItemsPodcastFilters.getGenresWithCount(req.library.id),
+        libraryItemsPodcastFilters.getPodcastLibraryStats(req.library.id),
+        libraryItemsPodcastFilters.getLongestPodcasts(req.library.id, 10)
+      ])
 
+      stats.largestItems = largestItems
       stats.totalGenres = genres.length
       stats.genresWithCount = genres
       stats.totalItems = podcastStats.totalItems
@@ -1305,61 +1312,76 @@ class LibraryController {
     }
 
     // create order, limit and offset for pagination
-    let offset = isPaginated ? payload.page * payload.limit : undefined
-    let limit = isPaginated ? payload.limit : undefined
+    const offset = isPaginated ? payload.page * payload.limit : undefined
+    const limit = isPaginated ? payload.limit : undefined
     let order = undefined
     const direction = payload.sortDesc ? 'DESC' : 'ASC'
     if (payload.sortBy === 'name') {
-      order = [[Sequelize.literal('name COLLATE NOCASE'), direction]]
+      order = [[Sequelize.literal('`author`.`name` COLLATE NOCASE'), direction]]
     } else if (payload.sortBy === 'lastFirst') {
-      order = [[Sequelize.literal('lastFirst COLLATE NOCASE'), direction]]
+      order = [[Sequelize.literal('`author`.`lastFirst` COLLATE NOCASE'), direction]]
     } else if (payload.sortBy === 'addedAt') {
       order = [['createdAt', direction]]
     } else if (payload.sortBy === 'updatedAt') {
       order = [['updatedAt', direction]]
     } else if (payload.sortBy === 'numBooks') {
-      offset = undefined
-      limit = undefined
+      order = [[Sequelize.literal('numBooks'), direction]]
     }
 
     const { bookWhere, replacements } = libraryItemsBookFilters.getUserPermissionBookWhereQuery(req.user)
-    const { rows: authors, count } = await Database.authorModel.findAndCountAll({
-      where: {
-        libraryId: req.library.id
-      },
-      replacements,
-      include: {
-        model: Database.bookModel,
-        attributes: ['id', 'tags', 'explicit'],
-        where: bookWhere,
-        required: !req.user.isAdminOrUp, // Only show authors with 0 books for admin users or up
-        through: {
-          attributes: []
-        }
-      },
-      order: order,
-      limit: limit,
-      offset: offset,
-      distinct: true
-    })
+    const hasBookRestrictions = bookWhere.length > 0
 
-    let oldAuthors = []
-
-    for (const author of authors) {
-      const oldAuthor = author.toOldJSONExpanded(author.books.length)
-      oldAuthor.lastFirst = author.lastFirst
-      oldAuthors.push(oldAuthor)
-    }
-
-    // numBooks sort is handled post-query
-    if (payload.sortBy === 'numBooks') {
-      oldAuthors.sort((a, b) => (payload.sortDesc ? b.numBooks - a.numBooks : a.numBooks - b.numBooks))
-      if (isPaginated) {
-        const startIndex = payload.page * payload.limit
-        const endIndex = startIndex + payload.limit
-        oldAuthors = oldAuthors.slice(startIndex, endIndex)
+    // Compute numBooks directly in SQL instead of joining and loading every book row into JS
+    let numBooksSubquery = `(SELECT COUNT(*) FROM bookAuthors ba WHERE ba.authorId = author.id)`
+    let existsBookSubquery = `EXISTS (SELECT 1 FROM bookAuthors ba WHERE ba.authorId = author.id)`
+    if (hasBookRestrictions) {
+      let bookCond = ''
+      if (!req.user.canAccessExplicitContent) {
+        bookCond += ' AND b.explicit = 0'
       }
+      if (!req.user.permissions?.accessAllTags && !req.user.permissions?.selectedTagsNotAccessible && !req.user.permissions?.itemTagsSelected?.length) {
+        bookCond += ' AND 0'
+      } else if (!req.user.permissions?.accessAllTags && req.user.permissions?.itemTagsSelected?.length) {
+        if (req.user.permissions.selectedTagsNotAccessible) {
+          bookCond += ' AND (b.tags IS NULL OR NOT json_valid(b.tags) OR NOT EXISTS (SELECT 1 FROM json_each(b.tags) WHERE json_each.value IN (:userTagsSelected)))'
+        } else {
+          bookCond += ' AND (json_valid(b.tags) AND EXISTS (SELECT 1 FROM json_each(b.tags) WHERE json_each.value IN (:userTagsSelected)))'
+        }
+      }
+      numBooksSubquery = `(SELECT COUNT(*) FROM bookAuthors ba INNER JOIN books b ON b.id = ba.bookId WHERE ba.authorId = author.id${bookCond})`
+      existsBookSubquery = `EXISTS (SELECT 1 FROM bookAuthors ba INNER JOIN books b ON b.id = ba.bookId WHERE ba.authorId = author.id${bookCond})`
     }
+
+    const authorWhere = [{ libraryId: req.library.id }]
+    // Only show authors with 0 books for admin users or up
+    if (!req.user.isAdminOrUp) {
+      authorWhere.push(Sequelize.literal(existsBookSubquery))
+    }
+
+    const [authors, count] = await Promise.all([
+      Database.authorModel.findAll({
+        where: authorWhere,
+        attributes: {
+          include: [[Sequelize.literal(numBooksSubquery), 'numBooks']]
+        },
+        replacements,
+        order,
+        limit,
+        offset
+      }),
+      isPaginated
+        ? Database.authorModel.count({
+            where: authorWhere,
+            replacements
+          })
+        : Promise.resolve(0)
+    ])
+
+    const oldAuthors = authors.map((author) => {
+      const oldAuthor = author.toOldJSONExpanded(Number(author.getDataValue('numBooks')) || 0)
+      oldAuthor.lastFirst = author.lastFirst
+      return oldAuthor
+    })
 
     payload.results = oldAuthors
     if (isPaginated) {
@@ -1379,40 +1401,33 @@ class LibraryController {
    * @param {Response} res
    */
   async getNarrators(req, res) {
-    // Get all books with narrators
-    const booksWithNarrators = await Database.bookModel.findAll({
-      where: Sequelize.where(Sequelize.fn('json_array_length', Sequelize.col('narrators')), {
-        [Sequelize.Op.gt]: 0
-      }),
-      include: {
-        model: Database.libraryItemModel,
-        attributes: ['id', 'libraryId'],
-        where: {
+    // Aggregate narrators directly in SQL via json_each instead of instantiating every Book model in JS
+    const [rows] = await Database.sequelize.query(
+      `SELECT json_each.value AS name, COUNT(*) AS numBooks
+       FROM libraryItems li
+       INNER JOIN books b ON b.id = li.mediaId
+       , json_each(b.narrators)
+       WHERE li.libraryId = :libraryId
+         AND li.mediaType = 'book'
+         AND json_valid(b.narrators)
+         AND json_each.type = 'text'
+       GROUP BY json_each.value`,
+      {
+        replacements: {
           libraryId: req.library.id
-        }
-      },
-      attributes: ['id', 'narrators']
-    })
+        },
+        raw: true
+      }
+    )
 
-    const narrators = {}
-    for (const book of booksWithNarrators) {
-      book.narrators.forEach((n) => {
-        if (typeof n !== 'string') {
-          Logger.error(`[LibraryController] getNarrators: Invalid narrator "${n}" on book "${book.title}"`)
-        } else if (!narrators[n]) {
-          narrators[n] = {
-            id: encodeURIComponent(Buffer.from(n).toString('base64')),
-            name: n,
-            numBooks: 1
-          }
-        } else {
-          narrators[n].numBooks++
-        }
-      })
-    }
+    const narrators = rows.map((row) => ({
+      id: encodeURIComponent(Buffer.from(row.name).toString('base64')),
+      name: row.name,
+      numBooks: Number(row.numBooks) || 0
+    }))
 
     res.json({
-      narrators: naturalSort(Object.values(narrators)).asc((n) => n.name)
+      narrators: naturalSort(narrators).asc((n) => n.name)
     })
   }
 

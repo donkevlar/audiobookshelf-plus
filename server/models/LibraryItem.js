@@ -1215,7 +1215,7 @@ class LibraryItem extends Model {
       isInvalid: !!this.isInvalid,
       mediaType: this.mediaType,
       media: this.media.toOldJSONMinified(),
-      numFiles: this.libraryFiles.length,
+      numFiles: this.libraryFiles ? this.libraryFiles.length : Number(this.getDataValue('numFilesCount')) || 0,
       size: this.size,
       hasEpub3: this.hasEpub3
     }

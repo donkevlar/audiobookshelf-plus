@@ -673,7 +673,7 @@ class Book extends Model {
       tags: [...(this.tags || [])],
       numTracks: this.includedAudioFiles.length,
       numAudioFiles: this.audioFiles?.length || 0,
-      numChapters: this.chapters?.length || 0,
+      numChapters: this.chapters ? this.chapters.length : Number(this.getDataValue('numChaptersCount')) || 0,
       duration: this.duration,
       size: this.size,
       ebookFormat: this.ebookFile?.ebookFormat

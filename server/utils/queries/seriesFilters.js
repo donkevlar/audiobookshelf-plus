@@ -51,11 +51,10 @@ module.exports = {
       }
     ]
 
-    // Handle library setting to hide single book series
-    // TODO: Merge with existing query
+    // Handle library setting to hide single book series (uses covering index on bookSeries)
     if (library.settings.hideSingleBookSeries) {
       seriesWhere.push(
-        Sequelize.where(Sequelize.literal(`(SELECT count(*) FROM books b, bookSeries bs WHERE bs.seriesId = series.id AND bs.bookId = b.id)`), {
+        Sequelize.where(Sequelize.literal(`(SELECT count(*) FROM bookSeries bs WHERE bs.seriesId = series.id)`), {
           [Sequelize.Op.gt]: 1
         })
       )
@@ -65,39 +64,38 @@ module.exports = {
     // TODO: Simplify and break-out
     let attrQuery = null
     if (['genres', 'tags', 'narrators'].includes(filterGroup)) {
-      attrQuery = `SELECT count(*) FROM books b, bookSeries bs WHERE bs.seriesId = series.id AND bs.bookId = b.id AND (SELECT count(*) FROM json_each(b.${filterGroup}) WHERE json_valid(b.${filterGroup}) AND json_each.value = :filterValue) > 0`
+      attrQuery = `SELECT 1 FROM books b INNER JOIN bookSeries bs ON bs.bookId = b.id WHERE bs.seriesId = series.id AND json_valid(b.${filterGroup}) AND EXISTS (SELECT 1 FROM json_each(b.${filterGroup}) WHERE json_each.value = :filterValue)`
       userPermissionBookWhere.replacements.filterValue = filterValue
     } else if (filterGroup === 'authors') {
-      attrQuery = 'SELECT count(*) FROM books b, bookSeries bs, bookAuthors ba WHERE bs.seriesId = series.id AND bs.bookId = b.id AND ba.bookId = b.id AND ba.authorId = :filterValue'
+      attrQuery = 'SELECT 1 FROM books b INNER JOIN bookSeries bs ON bs.bookId = b.id INNER JOIN bookAuthors ba ON ba.bookId = b.id WHERE bs.seriesId = series.id AND ba.authorId = :filterValue'
       userPermissionBookWhere.replacements.filterValue = filterValue
     } else if (filterGroup === 'publishers') {
-      attrQuery = 'SELECT count(*) FROM books b, bookSeries bs WHERE bs.seriesId = series.id AND bs.bookId = b.id AND b.publisher = :filterValue'
+      attrQuery = 'SELECT 1 FROM books b INNER JOIN bookSeries bs ON bs.bookId = b.id WHERE bs.seriesId = series.id AND b.publisher = :filterValue'
       userPermissionBookWhere.replacements.filterValue = filterValue
     } else if (filterGroup === 'languages') {
-      attrQuery = 'SELECT count(*) FROM books b, bookSeries bs WHERE bs.seriesId = series.id AND bs.bookId = b.id AND b.language = :filterValue'
+      attrQuery = 'SELECT 1 FROM books b INNER JOIN bookSeries bs ON bs.bookId = b.id WHERE bs.seriesId = series.id AND b.language = :filterValue'
       userPermissionBookWhere.replacements.filterValue = filterValue
     } else if (filterGroup === 'progress') {
       if (filterValue === 'not-finished') {
-        attrQuery = 'SELECT count(*) FROM books b, bookSeries bs LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = b.id AND mp.userId = :userId WHERE bs.seriesId = series.id AND bs.bookId = b.id AND (mp.isFinished IS NULL OR mp.isFinished = 0)'
+        attrQuery = 'SELECT 1 FROM books b INNER JOIN bookSeries bs ON bs.bookId = b.id LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = b.id AND mp.userId = :userId WHERE bs.seriesId = series.id AND (mp.isFinished IS NULL OR mp.isFinished = 0)'
         userPermissionBookWhere.replacements.userId = user.id
       } else if (filterValue === 'finished') {
-        const progQuery = 'SELECT count(*) FROM books b, bookSeries bs LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = b.id AND mp.userId = :userId WHERE bs.seriesId = series.id AND bs.bookId = b.id AND (mp.isFinished IS NULL OR mp.isFinished = 0)'
-        seriesWhere.push(Sequelize.where(Sequelize.literal(`(${progQuery})`), 0))
+        const progQuery = 'SELECT 1 FROM books b INNER JOIN bookSeries bs ON bs.bookId = b.id LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = b.id AND mp.userId = :userId WHERE bs.seriesId = series.id AND (mp.isFinished IS NULL OR mp.isFinished = 0)'
+        seriesWhere.push(Sequelize.literal(`NOT EXISTS (${progQuery})`))
         userPermissionBookWhere.replacements.userId = user.id
       } else if (filterValue === 'not-started') {
-        const progQuery = 'SELECT count(*) FROM books b, bookSeries bs LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = b.id AND mp.userId = :userId WHERE bs.seriesId = series.id AND bs.bookId = b.id AND (mp.isFinished = 1 OR mp.currentTime > 0)'
-        seriesWhere.push(Sequelize.where(Sequelize.literal(`(${progQuery})`), 0))
+        const progQuery = 'SELECT 1 FROM books b INNER JOIN bookSeries bs ON bs.bookId = b.id INNER JOIN mediaProgresses mp ON mp.mediaItemId = b.id AND mp.userId = :userId WHERE bs.seriesId = series.id AND (mp.isFinished = 1 OR mp.currentTime > 0)'
+        seriesWhere.push(Sequelize.literal(`NOT EXISTS (${progQuery})`))
         userPermissionBookWhere.replacements.userId = user.id
       } else if (filterValue === 'in-progress') {
-        attrQuery = 'SELECT count(*) FROM books b, bookSeries bs LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = b.id AND mp.userId = :userId WHERE bs.seriesId = series.id AND bs.bookId = b.id AND (mp.currentTime > 0 OR mp.ebookProgress > 0) AND mp.isFinished = 0'
+        attrQuery = 'SELECT 1 FROM books b INNER JOIN bookSeries bs ON bs.bookId = b.id INNER JOIN mediaProgresses mp ON mp.mediaItemId = b.id AND mp.userId = :userId WHERE bs.seriesId = series.id AND (mp.currentTime > 0 OR mp.ebookProgress > 0) AND mp.isFinished = 0'
         userPermissionBookWhere.replacements.userId = user.id
       }
     }
 
     // Handle user permissions to only include series with at least 1 book
-    // TODO: Simplify to a single query
     if (userPermissionBookWhere.bookWhere.length) {
-      if (!attrQuery) attrQuery = 'SELECT count(*) FROM books b, bookSeries bs WHERE bs.seriesId = series.id AND bs.bookId = b.id'
+      if (!attrQuery) attrQuery = 'SELECT 1 FROM books b INNER JOIN bookSeries bs ON bs.bookId = b.id WHERE bs.seriesId = series.id'
 
       if (!user.canAccessExplicitContent) {
         attrQuery += ' AND b.explicit = 0'
@@ -106,19 +104,15 @@ module.exports = {
         attrQuery += ' AND 0'
       } else if (!user.permissions?.accessAllTags && user.permissions?.itemTagsSelected?.length) {
         if (user.permissions.selectedTagsNotAccessible) {
-          attrQuery += ' AND (SELECT count(*) FROM json_each(tags) WHERE json_valid(tags) AND json_each.value IN (:userTagsSelected)) = 0'
+          attrQuery += ' AND (b.tags IS NULL OR NOT json_valid(b.tags) OR NOT EXISTS (SELECT 1 FROM json_each(b.tags) WHERE json_each.value IN (:userTagsSelected)))'
         } else {
-          attrQuery += ' AND (SELECT count(*) FROM json_each(tags) WHERE json_valid(tags) AND json_each.value IN (:userTagsSelected)) > 0'
+          attrQuery += ' AND (json_valid(b.tags) AND EXISTS (SELECT 1 FROM json_each(b.tags) WHERE json_each.value IN (:userTagsSelected)))'
         }
       }
     }
 
     if (attrQuery) {
-      seriesWhere.push(
-        Sequelize.where(Sequelize.literal(`(${attrQuery})`), {
-          [Sequelize.Op.gt]: 0
-        })
-      )
+      seriesWhere.push(Sequelize.literal(`EXISTS (${attrQuery})`))
     }
 
     const order = []
@@ -165,16 +159,38 @@ module.exports = {
           model: Database.bookSeriesModel,
           include: {
             model: Database.bookModel,
+            attributes: {
+              exclude: ['chapters'],
+              include: [[Sequelize.literal('COALESCE(json_array_length(`book`.`chapters`), 0)'), 'numChaptersCount']]
+            },
             where: userPermissionBookWhere.bookWhere,
             include: [
               {
-                model: Database.libraryItemModel
+                model: Database.libraryItemModel,
+                attributes: {
+                  exclude: ['libraryFiles'],
+                  include: [[Sequelize.literal('COALESCE(json_array_length(`book->libraryItem`.`libraryFiles`), 0)'), 'numFilesCount']]
+                }
               },
               {
-                model: Database.authorModel
+                model: Database.bookAuthorModel,
+                attributes: ['authorId', 'createdAt'],
+                include: {
+                  model: Database.authorModel,
+                  attributes: ['id', 'name']
+                },
+                order: [['createdAt', 'ASC']],
+                separate: true
               },
               {
-                model: Database.seriesModel
+                model: Database.bookSeriesModel,
+                attributes: ['id', 'seriesId', 'sequence', 'createdAt'],
+                include: {
+                  model: Database.seriesModel,
+                  attributes: ['id', 'name', 'nameIgnorePrefix']
+                },
+                order: [['createdAt', 'ASC']],
+                separate: true
               }
             ]
           },
@@ -210,6 +226,16 @@ module.exports = {
       oldSeries.books = s.bookSeries.map((bs) => {
         const libraryItem = bs.book.libraryItem
         delete bs.book.libraryItem
+        bs.book.authors = bs.book.bookAuthors?.map((ba) => ba.author) || []
+        delete bs.book.bookAuthors
+        bs.book.series =
+          bs.book.bookSeries?.map((sbs) => {
+            const ser = sbs.series
+            delete sbs.series
+            ser.bookSeries = sbs
+            return ser
+          }) || []
+        delete bs.book.bookSeries
         libraryItem.media = bs.book
         const oldLibraryItem = libraryItem.toOldJSONMinified()
         return oldLibraryItem

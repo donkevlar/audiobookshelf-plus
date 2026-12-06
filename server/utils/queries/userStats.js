@@ -13,6 +13,7 @@ module.exports = {
    */
   async getUserListeningSessionsForYear(userId, year) {
     const sessions = await Database.playbackSessionModel.findAll({
+      attributes: ['id', 'mediaItemId', 'mediaItemType', 'displayTitle', 'timeListening', 'mediaMetadata', 'createdAt'],
       where: {
         userId,
         createdAt: {
@@ -28,8 +29,7 @@ module.exports = {
           attributes: ['id', 'mediaId', 'mediaType']
         },
         required: false
-      },
-      order: Database.sequelize.random()
+      }
     })
     return sessions
   },
@@ -42,6 +42,7 @@ module.exports = {
    */
   async getBookMediaProgressFinishedForYear(userId, year) {
     const progresses = await Database.mediaProgressModel.findAll({
+      attributes: ['id', 'mediaItemId', 'mediaItemType', 'duration', 'finishedAt'],
       where: {
         userId,
         mediaItemType: 'book',
@@ -58,8 +59,7 @@ module.exports = {
           attributes: ['id', 'mediaId', 'mediaType']
         },
         required: true
-      },
-      order: Database.sequelize.random()
+      }
     })
     return progresses
   },
@@ -69,29 +69,31 @@ module.exports = {
    * @param {number} year YYYY
    */
   async getStatsForYear(userId, year) {
-    const listeningSessions = await this.getUserListeningSessionsForYear(userId, year)
-    const bookProgressesFinished = await this.getBookMediaProgressFinishedForYear(userId, year)
+    const [listeningSessions, bookProgressesFinished] = await Promise.all([
+      this.getUserListeningSessionsForYear(userId, year),
+      this.getBookMediaProgressFinishedForYear(userId, year)
+    ])
 
     let totalBookListeningTime = 0
     let totalPodcastListeningTime = 0
     let totalListeningTime = 0
 
-    let authorListeningMap = {}
-    let genreListeningMap = {}
-    let narratorListeningMap = {}
-    let monthListeningMap = {}
-    let bookListeningMap = {}
+    const authorListeningMap = {}
+    const genreListeningMap = {}
+    const narratorListeningMap = {}
+    const monthListeningMap = {}
+    const bookListeningMap = {}
 
-    const booksWithCovers = []
-    const finishedBooksWithCovers = []
+    // Collect unique cover candidates instead of running sequential stat() calls in the main loops
+    const finishedCoverCandidates = new Map()
+    const listeningCoverCandidates = new Map()
 
     // Get finished book stats
     const numBooksFinished = bookProgressesFinished.length
     let longestAudiobookFinished = null
     for (const mediaProgress of bookProgressesFinished) {
-      // Grab first 5 that have a cover
-      if (mediaProgress.mediaItem?.coverPath && !finishedBooksWithCovers.includes(mediaProgress.mediaItem.libraryItem.id) && finishedBooksWithCovers.length < 5 && (await fsExtra.pathExists(mediaProgress.mediaItem.coverPath))) {
-        finishedBooksWithCovers.push(mediaProgress.mediaItem.libraryItem.id)
+      if (mediaProgress.mediaItem?.coverPath && mediaProgress.mediaItem?.libraryItem?.id && !finishedCoverCandidates.has(mediaProgress.mediaItem.libraryItem.id)) {
+        finishedCoverCandidates.set(mediaProgress.mediaItem.libraryItem.id, mediaProgress.mediaItem.coverPath)
       }
 
       if (mediaProgress.duration && (!longestAudiobookFinished?.duration || mediaProgress.duration > longestAudiobookFinished.duration)) {
@@ -106,9 +108,8 @@ module.exports = {
 
     // Get listening session stats
     for (const ls of listeningSessions) {
-      // Grab first 25 that have a cover
-      if (ls.mediaItem?.coverPath && !booksWithCovers.includes(ls.mediaItem.libraryItem.id) && !finishedBooksWithCovers.includes(ls.mediaItem.libraryItem.id) && booksWithCovers.length < 25 && (await fsExtra.pathExists(ls.mediaItem.coverPath))) {
-        booksWithCovers.push(ls.mediaItem.libraryItem.id)
+      if (ls.mediaItem?.coverPath && ls.mediaItem?.libraryItem?.id && !finishedCoverCandidates.has(ls.mediaItem.libraryItem.id) && !listeningCoverCandidates.has(ls.mediaItem.libraryItem.id)) {
+        listeningCoverCandidates.set(ls.mediaItem.libraryItem.id, ls.mediaItem.coverPath)
       }
 
       const listeningSessionListeningTime = ls.timeListening || 0
@@ -149,6 +150,32 @@ module.exports = {
         totalPodcastListeningTime += listeningSessionListeningTime
       }
     }
+
+    // Shuffle cover candidates and verify existence in small parallel batches
+    const pickExistingCovers = async (candidatesMap, maxCount) => {
+      const entries = [...candidatesMap.entries()]
+      for (let i = entries.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        const tmp = entries[i]
+        entries[i] = entries[j]
+        entries[j] = tmp
+      }
+      const picked = []
+      const batchSize = 16
+      for (let i = 0; i < entries.length && picked.length < maxCount; i += batchSize) {
+        const batch = entries.slice(i, i + batchSize)
+        const existsFlags = await Promise.all(batch.map(([, coverPath]) => fsExtra.pathExists(coverPath)))
+        for (let b = 0; b < batch.length && picked.length < maxCount; b++) {
+          if (existsFlags[b]) picked.push(batch[b][0])
+        }
+      }
+      return picked
+    }
+
+    const [finishedBooksWithCovers, booksWithCovers] = await Promise.all([
+      pickExistingCovers(finishedCoverCandidates, 5),
+      pickExistingCovers(listeningCoverCandidates, 25)
+    ])
 
     totalListeningTime = Math.round(totalListeningTime)
     totalBookListeningTime = Math.round(totalBookListeningTime)

@@ -197,6 +197,8 @@ class Database {
 
     await this.addTriggers()
 
+    await this.ensurePerformanceIndexes()
+
     await this.loadData()
 
     Logger.info(`[Database] running ANALYZE`)
@@ -238,16 +240,38 @@ class Database {
     try {
       await this.sequelize.authenticate()
 
-      // Set SQLite pragmas from environment variables
-      const allowedPragmas = [
-        { name: 'mmap_size', env: 'SQLITE_MMAP_SIZE' },
-        { name: 'cache_size', env: 'SQLITE_CACHE_SIZE' },
-        { name: 'temp_store', env: 'SQLITE_TEMP_STORE' }
+      // Configure SQLite pragmas with performance-tuned defaults (all overridable via env vars)
+      const sanitizePragmaValue = (val) => {
+        if (val === undefined || val === null) return null
+        const trimmed = String(val).trim()
+        if (!trimmed || !/^-?[A-Za-z0-9_]+$/.test(trimmed)) return null
+        return trimmed
+      }
+
+      let effectiveJournalMode = 'delete'
+      const desiredJournalMode = sanitizePragmaValue(process.env.SQLITE_JOURNAL_MODE) || 'WAL'
+      try {
+        Logger.info(`[Database] Running "PRAGMA journal_mode = ${desiredJournalMode}"`)
+        const [jmResult] = await this.sequelize.query(`PRAGMA journal_mode = ${desiredJournalMode}`)
+        effectiveJournalMode = String(jmResult?.[0]?.journal_mode || '').toLowerCase() || 'delete'
+        Logger.debug(`[Database] "PRAGMA journal_mode" result:`, jmResult)
+      } catch (error) {
+        Logger.warn(`[Database] Failed to set SQLite journal_mode=${desiredJournalMode}, falling back to default`, error)
+      }
+
+      const defaultSynchronous = effectiveJournalMode === 'wal' ? 'NORMAL' : null
+      const pragmaSettings = [
+        { name: 'synchronous', env: 'SQLITE_SYNCHRONOUS', defaultValue: defaultSynchronous },
+        { name: 'busy_timeout', env: 'SQLITE_BUSY_TIMEOUT', defaultValue: '10000' },
+        { name: 'cache_size', env: 'SQLITE_CACHE_SIZE', defaultValue: '-64000' },
+        { name: 'temp_store', env: 'SQLITE_TEMP_STORE', defaultValue: 'MEMORY' },
+        { name: 'mmap_size', env: 'SQLITE_MMAP_SIZE', defaultValue: '268435456' }
       ]
 
-      for (const pragma of allowedPragmas) {
-        const value = process.env[pragma.env]
-        if (value !== undefined) {
+      for (const pragma of pragmaSettings) {
+        const rawValue = process.env[pragma.env] !== undefined ? process.env[pragma.env] : pragma.defaultValue
+        const value = sanitizePragmaValue(rawValue)
+        if (value !== null) {
           try {
             Logger.info(`[Database] Running "PRAGMA ${pragma.name} = ${value}"`)
             await this.sequelize.query(`PRAGMA ${pragma.name} = ${value}`)
@@ -303,6 +327,11 @@ class Database {
    */
   async disconnect() {
     Logger.info(`[Database] Disconnecting sqlite db`)
+    try {
+      await this.sequelize?.query('PRAGMA optimize')
+    } catch (error) {
+      Logger.debug(`[Database] PRAGMA optimize skipped on disconnect: ${error.message}`)
+    }
     await this.sequelize.close()
   }
 
@@ -857,6 +886,61 @@ WHERE EXISTS (
     await this.addTriggerIfNotExists('podcasts', 'title', 'id', 'libraryItems', 'title', 'mediaId')
     await this.addTriggerIfNotExists('podcasts', 'titleIgnorePrefix', 'id', 'libraryItems', 'titleIgnorePrefix', 'mediaId')
     await this.addAuthorNamesTriggersIfNotExist()
+  }
+
+  /**
+   * Create additive, non-breaking performance indexes for large libraries.
+   * Uses CREATE INDEX IF NOT EXISTS with an idx_absplus_ prefix so upstream migrations
+   * and schema compatibility are never affected.
+   */
+  async ensurePerformanceIndexes() {
+    const indexes = [
+      // Playback sessions (previously had zero non-PK indexes)
+      'CREATE INDEX IF NOT EXISTS idx_absplus_playback_sessions_user_created ON playbackSessions (userId, createdAt)',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_playback_sessions_time_listening ON playbackSessions (timeListening)',
+
+      // Media progress lookups, sorting, and yearly stats
+      'CREATE INDEX IF NOT EXISTS idx_absplus_media_progresses_user_type_finished_at ON mediaProgresses (userId, mediaItemType, finishedAt)',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_media_progresses_user_finished_updated ON mediaProgresses (userId, isFinished, updatedAt)',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_media_progresses_media_item_id ON mediaProgresses (mediaItemId)',
+
+      // Series browsing, sorting, and filterdata revalidation
+      'CREATE INDEX IF NOT EXISTS idx_absplus_series_library_name_ignore_prefix ON series (libraryId, nameIgnorePrefix COLLATE NOCASE)',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_series_library_name ON series (libraryId, name COLLATE NOCASE)',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_series_library_created ON series (libraryId, createdAt)',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_series_library_updated ON series (libraryId, updatedAt)',
+
+      // Author browsing, sorting, and filterdata revalidation
+      'CREATE INDEX IF NOT EXISTS idx_absplus_authors_library_name ON authors (libraryId, name COLLATE NOCASE)',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_authors_library_last_first ON authors (libraryId, lastFirst COLLATE NOCASE)',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_authors_library_created ON authors (libraryId, createdAt)',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_authors_library_updated ON authors (libraryId, updatedAt)',
+
+      // Library items revalidation, issues, and folder lookups
+      'CREATE INDEX IF NOT EXISTS idx_absplus_library_items_library_updated ON libraryItems (libraryId, updatedAt)',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_library_items_library_issues ON libraryItems (libraryId, isMissing, isInvalid)',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_library_items_folder_id ON libraryItems (libraryFolderId)',
+
+      // Book covering / filter indexes
+      'CREATE INDEX IF NOT EXISTS idx_absplus_books_updated_at ON books (updatedAt)',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_books_duration_id ON books (duration, id)',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_books_publisher ON books (publisher)',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_books_language ON books (language)',
+
+      // Collections, playlists, and RSS feeds
+      'CREATE INDEX IF NOT EXISTS idx_absplus_collection_books_collection_order ON collectionBooks (collectionId, "order")',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_playlist_media_items_playlist_order ON playlistMediaItems (playlistId, "order")',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_playlist_media_items_media_item_id ON playlistMediaItems (mediaItemId)',
+      'CREATE INDEX IF NOT EXISTS idx_absplus_feeds_entity_id ON feeds (entityId)'
+    ]
+
+    for (const sql of indexes) {
+      try {
+        await this.sequelize.query(sql)
+      } catch (error) {
+        Logger.warn(`[Database] Failed to ensure performance index (${sql}): ${error.message}`)
+      }
+    }
   }
 
   async addTriggerIfNotExists(sourceTable, sourceColumn, sourceIdColumn, targetTable, targetColumn, targetIdColumn) {
