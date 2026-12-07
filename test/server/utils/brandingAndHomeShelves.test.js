@@ -351,10 +351,10 @@ describe('Branding & Home Shelves Validation', () => {
 
       // Book 3: Adventure with linked EPUB3 in extraData
       const b3 = await Database.bookModel.create({ title: 'Linked EPUB3 Adventure', genres: ['Adventure'], audioFiles: [{}], tags: [], narrators: [], chapters: [], ebookFile: null })
-      await Database.libraryItemModel.create({ libraryId, libraryFolderId: folder.id, mediaId: b3.id, mediaType: 'book', title: 'Linked EPUB3 Adventure', libraryFiles: [], extraData: { epub3File: { metadata: { path: '/readalong/book3.epub' } } } })
+      await Database.libraryItemModel.create({ libraryId, libraryFolderId: folder.id, mediaId: b3.id, mediaType: 'book', title: 'Linked EPUB3 Adventure', libraryFiles: [], extraData: { epub3File: { isEpub3: true, hasMediaOverlays: true, hasEmbeddedAudio: true, metadata: { path: '/readalong/book3.epub' } } } })
 
       // Book 4: Adventure with embedded EPUB3 media overlays
-      const b4 = await Database.bookModel.create({ title: 'Embedded EPUB3 Adventure', genres: ['Adventure'], audioFiles: [], tags: [], narrators: [], chapters: [], ebookFile: { ebookFormat: 'epub', hasMediaOverlays: true } })
+      const b4 = await Database.bookModel.create({ title: 'Embedded EPUB3 Adventure', genres: ['Adventure'], audioFiles: [], tags: [], narrators: [], chapters: [], ebookFile: { ebookFormat: 'epub', isEpub3: true, hasMediaOverlays: true, hasEmbeddedAudio: true } })
       await Database.libraryItemModel.create({ libraryId, libraryFolderId: folder.id, mediaId: b4.id, mediaType: 'book', title: 'Embedded EPUB3 Adventure', libraryFiles: [], extraData: null })
 
       mockUser = {
