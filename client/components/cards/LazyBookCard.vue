@@ -271,7 +271,7 @@ export default {
       return this.media.ebookFormat
     },
     showAudibleRatings() {
-      return this.store.getters['getServerSetting']('showAudibleRatings') !== false
+      return this.store.getters['getShowAudibleRatings']
     },
     audibleRatingAverage() {
       if (!this.showAudibleRatings) return null
@@ -279,11 +279,13 @@ export default {
       return avg && Number(avg) > 0 ? Number(avg).toFixed(1) : null
     },
     personalRating() {
+      if (!this.store.getters['getShowPersonalRatings']) return null
       const ratings = this.store.state.user?.user?.bookRatings || {}
       const val = Number(ratings[this.libraryItemId])
       return Number.isInteger(val) && val >= 1 && val <= 5 ? val : null
     },
     serverRatingAverage() {
+      if (!this.store.getters['getShowServerRatings']) return null
       const sr = this._libraryItem?.serverRating
       if (!sr || !sr.numRatings || !(Number(sr.averageRating) > 0)) return null
       return Number(sr.averageRating).toFixed(1)

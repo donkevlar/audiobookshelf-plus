@@ -6,6 +6,19 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.16',
+    version: '2.38.0+epub3.16',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-07T16:38:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Added
+- **Customize Home — Hide/Show Ratings:** Added per-user toggles in the **Customize Home** modal to hide or show **Audible**, **Server**, and **My Rating** badges on bookshelf cards and book pages.`
+  },
+  {
     name: 'v2.38.0+epub3.15',
     version: '2.38.0+epub3.15',
     isFork: true,

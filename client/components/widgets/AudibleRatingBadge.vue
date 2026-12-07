@@ -35,7 +35,7 @@ export default {
   },
   computed: {
     showAudibleRatings() {
-      return this.$store.getters['getServerSetting']('showAudibleRatings') !== false
+      return this.$store.getters['getShowAudibleRatings']
     },
     isBook() {
       return this.libraryItem?.mediaType === 'book'

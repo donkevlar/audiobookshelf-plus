@@ -310,6 +310,28 @@
           </draggable>
         </div>
 
+        <!-- Ratings Display Bar (Book Libraries) -->
+        <div v-if="isBookLibrary" class="px-5 sm:px-6 py-3 border-t border-white/10 bg-primary/15 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div class="flex items-center gap-1.5">
+            <span class="material-symbols fill text-amber-400 text-base">star</span>
+            <span class="text-xs font-semibold text-gray-200">Show Ratings</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-4">
+            <div class="flex items-center gap-2" :title="serverAudibleRatingsDisabled ? 'Disabled globally by server administrator in Settings' : 'Show Audible star ratings on cards and book pages'">
+              <span id="label-home-show-audible-ratings" class="text-xs" :class="serverAudibleRatingsDisabled ? 'text-gray-500' : 'text-gray-200'">Audible</span>
+              <ui-toggle-switch v-model="showAudibleRatingsPref" size="sm" :disabled="serverAudibleRatingsDisabled" labeled-by="label-home-show-audible-ratings" />
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="label-home-show-server-ratings" class="text-xs text-gray-200">Server</span>
+              <ui-toggle-switch v-model="showServerRatingsPref" size="sm" labeled-by="label-home-show-server-ratings" />
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="label-home-show-personal-ratings" class="text-xs text-gray-200">My Rating</span>
+              <ui-toggle-switch v-model="showPersonalRatingsPref" size="sm" labeled-by="label-home-show-personal-ratings" />
+            </div>
+          </div>
+        </div>
+
         <div class="px-5 sm:px-6 py-3.5 border-t border-white/10 bg-primary/25 flex flex-wrap items-center justify-between gap-2">
           <ui-btn small color="bg-primary" :disabled="saving" @click="resetToDefault">
             {{ isPersonalScope ? 'Reset to Library Default' : 'Reset to Default' }}
@@ -868,6 +890,33 @@ export default {
     },
     modalHeaderTitle() {
       return this.$strings.HeaderCustomizeHome || 'Customize Home'
+    },
+    serverAudibleRatingsDisabled() {
+      return this.$store.getters['getServerSetting']('showAudibleRatings') === false
+    },
+    showAudibleRatingsPref: {
+      get() {
+        return this.$store.getters['getShowAudibleRatings']
+      },
+      set(val) {
+        this.$store.commit('setHideAudibleRatings', !val)
+      }
+    },
+    showServerRatingsPref: {
+      get() {
+        return this.$store.getters['getShowServerRatings']
+      },
+      set(val) {
+        this.$store.commit('setHideServerRatings', !val)
+      }
+    },
+    showPersonalRatingsPref: {
+      get() {
+        return this.$store.getters['getShowPersonalRatings']
+      },
+      set(val) {
+        this.$store.commit('setHidePersonalRatings', !val)
+      }
     },
     sortOptions() {
       if (this.isBookLibrary) {

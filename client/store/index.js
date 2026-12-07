@@ -12,6 +12,13 @@ const brandingSyncPlugin = (store) => {
   })
 }
 
+function readBoolPref(key, defaultVal = false) {
+  if (typeof localStorage === 'undefined') return defaultVal
+  const val = localStorage.getItem(key)
+  if (val === null) return defaultVal
+  return val === '1' || val === 'true'
+}
+
 export const plugins = [brandingSyncPlugin]
 
 export const state = () => ({
@@ -19,6 +26,9 @@ export const state = () => ({
   versionData: null,
   serverSettings: null,
   branding: { ...DEFAULT_BRANDING },
+  hideAudibleRatings: readBoolPref('absplus_hideAudibleRatings', false),
+  hideServerRatings: readBoolPref('absplus_hideServerRatings', false),
+  hidePersonalRatings: readBoolPref('absplus_hidePersonalRatings', false),
   playbackSessionId: null,
   streamLibraryItem: null,
   streamEpisodeId: null,
@@ -49,6 +59,16 @@ export const getters = {
   getServerSetting: (state) => (key) => {
     if (!state.serverSettings) return null
     return state.serverSettings[key]
+  },
+  getShowAudibleRatings: (state) => {
+    if (state.serverSettings?.showAudibleRatings === false) return false
+    return !state.hideAudibleRatings
+  },
+  getShowServerRatings: (state) => {
+    return !state.hideServerRatings
+  },
+  getShowPersonalRatings: (state) => {
+    return !state.hidePersonalRatings
   },
   getBranding: (state) => {
     return state.branding || { ...DEFAULT_BRANDING }
@@ -231,6 +251,24 @@ export const mutations = {
   setPlayerQueueAutoPlay(state, autoPlay) {
     state.playerQueueAutoPlay = !!autoPlay
     localStorage.setItem('playerQueueAutoPlay', !!autoPlay ? '1' : '0')
+  },
+  setHideAudibleRatings(state, val) {
+    state.hideAudibleRatings = !!val
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('absplus_hideAudibleRatings', state.hideAudibleRatings ? '1' : '0')
+    }
+  },
+  setHideServerRatings(state, val) {
+    state.hideServerRatings = !!val
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('absplus_hideServerRatings', state.hideServerRatings ? '1' : '0')
+    }
+  },
+  setHidePersonalRatings(state, val) {
+    state.hidePersonalRatings = !!val
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('absplus_hidePersonalRatings', state.hidePersonalRatings ? '1' : '0')
+    }
   },
   showEditModal(state, libraryItem) {
     state.editModalTab = 'details'

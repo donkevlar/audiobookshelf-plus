@@ -23,6 +23,16 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.16] — 2026-12-07
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.16` (`donkevlar/audiobookshelf:2.38.0-epub3.16`)
+
+### Added
+- **Customize Home — Ratings Display Toggles:** Added per-user **Show Ratings** toggles (**Audible**, **Server**, and **My Rating**) directly in the **Customize Home** modal so any user can instantly hide or show individual rating types on bookshelf cards and book detail pages (saved locally in browser preferences while still respecting the admin server-wide Audible Ratings setting).
+
+---
+
 ## [v2.38.0+epub3.15] — 2026-12-07
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
