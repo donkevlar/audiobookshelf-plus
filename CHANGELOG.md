@@ -23,6 +23,17 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.17] — 2026-12-07
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.17` (`donkevlar/audiobookshelf:2.38.0-epub3.17`)
+
+### Fixed
+- **Strict EPUB3 + Audio Validation Before Sync:** `Epub3Scanner` now validates every `.epub` prior to auto-matching, standalone import, manual linking, and item rescan — verifying it is a true **EPUB 3.x** archive (`isEpub3`), contains **SMIL 3.0 Media Overlays** (`hasMediaOverlays`), and includes **embedded audio tracks** (`hasEmbeddedAudio`).
+- **Auto-Cleanup & Visibility:** Legacy invalid EPUB3 links are immediately excluded from `LibraryItem.hasEpub3` / custom shelf filters and automatically unlinked/removed (without touching files on disk) on the next EPUB3 folder scan. The **EPUB3 Sync** modal now flags invalid files with the exact validation error and disables linking for them.
+
+---
+
 ## [v2.38.0+epub3.16] — 2026-12-07
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

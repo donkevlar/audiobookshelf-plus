@@ -1035,8 +1035,9 @@ class LibraryItem extends Model {
    * @returns {boolean}
    */
   get hasEpub3() {
-    if (this.extraData?.epub3File) return true
-    if (this.media?.ebookFile?.hasMediaOverlays) return true
+    const ef = this.extraData?.epub3File
+    if (ef && ef.isEpub3 && ef.hasMediaOverlays && ef.hasEmbeddedAudio) return true
+    if (this.media?.ebookFile?.hasMediaOverlays && this.media?.ebookFile?.hasEmbeddedAudio) return true
     return false
   }
   /**

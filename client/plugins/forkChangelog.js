@@ -6,6 +6,19 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.17',
+    version: '2.38.0+epub3.17',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-07T17:58:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Fixed
+- **EPUB3 Sync Validation:** Validates that every EPUB3 file is truly EPUB 3.x with SMIL 3.0 media overlays and embedded audio before syncing or linking, automatically cleans up invalid legacy links on rescan, and displays the exact validation error in the **EPUB3 Sync** modal.`
+  },
+  {
     name: 'v2.38.0+epub3.16',
     version: '2.38.0+epub3.16',
     isFork: true,

@@ -15,7 +15,7 @@ const { ScanResult } = require('../../../server/utils/constants')
 const parseEpub3MediaOverlays = require('../../../server/utils/parsers/parseEpub3MediaOverlays')
 const archiver = require('../../../server/libs/archiver')
 
-function createSampleEpub3(outPath, { title, author, isbn = '' }) {
+function createSampleEpub3(outPath, { title, author, isbn = '', epubVersion = '3.0', includeSmil = true, includeAudio = true }) {
   return new Promise((resolve, reject) => {
     const output = fs.createWriteStream(outPath)
     const archive = archiver('zip', { zlib: { level: 0 } })
@@ -32,9 +32,12 @@ function createSampleEpub3(outPath, { title, author, isbn = '' }) {
     )
 
     const isbnTag = isbn ? `<dc:identifier opf:scheme="ISBN">${isbn}</dc:identifier>` : ''
+    const smilAttr = includeSmil ? ' media-overlay="smil1"' : ''
+    const smilManifest = includeSmil ? '<item id="smil1" href="ch1.smil" media-type="application/smil+xml"/>' : ''
+    const audioManifest = includeSmil ? '<item id="aud1" href="ch1.mp3" media-type="audio/mpeg"/>' : ''
     archive.append(
       `<?xml version="1.0" encoding="UTF-8"?>
-       <package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf" version="3.0">
+       <package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf" version="${epubVersion}">
          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
            <dc:title>${title}</dc:title>
            <dc:creator>${author}</dc:creator>
@@ -42,23 +45,27 @@ function createSampleEpub3(outPath, { title, author, isbn = '' }) {
            <meta property="media:duration">00:00:12.000</meta>
          </metadata>
          <manifest>
-           <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml" media-overlay="smil1"/>
-           <item id="smil1" href="ch1.smil" media-type="application/smil+xml"/>
-           <item id="aud1" href="ch1.mp3" media-type="audio/mpeg"/>
+           <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"${smilAttr}/>
+           ${smilManifest}
+           ${audioManifest}
          </manifest>
          <spine><itemref idref="ch1"/></spine>
        </package>`,
       { name: 'OEBPS/content.opf' }
     )
     archive.append('<html><body><p id="s1">Line 1</p></body></html>', { name: 'OEBPS/ch1.xhtml' })
-    archive.append(
-      `<?xml version="1.0" encoding="UTF-8"?>
-       <smil xmlns="http://www.w3.org/ns/SMIL" version="3.0">
-         <body><par><text src="ch1.xhtml#s1"/><audio src="ch1.mp3" clipBegin="0s" clipEnd="12s"/></par></body>
-       </smil>`,
-      { name: 'OEBPS/ch1.smil' }
-    )
-    archive.append(Buffer.from('MP3DATA'), { name: 'OEBPS/ch1.mp3' })
+    if (includeSmil) {
+      archive.append(
+        `<?xml version="1.0" encoding="UTF-8"?>
+         <smil xmlns="http://www.w3.org/ns/SMIL" version="3.0">
+           <body><par><text src="ch1.xhtml#s1"/><audio src="ch1.mp3" clipBegin="0s" clipEnd="12s"/></par></body>
+         </smil>`,
+        { name: 'OEBPS/ch1.smil' }
+      )
+    }
+    if (includeAudio) {
+      archive.append(Buffer.from('MP3DATA'), { name: 'OEBPS/ch1.mp3' })
+    }
     archive.finalize()
   })
 }
@@ -364,5 +371,65 @@ describe('Epub3Scanner & Separate EPUB3 Folder Configuration', () => {
     expect(unmatchedStatus).to.not.be.undefined
     expect(unmatchedStatus.linkedLibraryItemId).to.be.null
     expect(unmatchedStatus.isStandalone).to.be.false
+  })
+
+  it('validates EPUB3 files before syncing: skips EPUB2, EPUB3 without overlays, and EPUB3 without embedded audio, rejects manual link, and unlinks legacy invalid links', async () => {
+    const epub2Path = Path.join(epub3Dir, 'Dune-epub2.epub')
+    const noOverlaysPath = Path.join(epub3Dir, 'Dune-no-smil.epub')
+    const noAudioPath = Path.join(epub3Dir, 'Dune-no-audio.epub')
+
+    await createSampleEpub3(epub2Path, { title: 'Dune', author: 'Frank Herbert', isbn: '9780441172719', epubVersion: '2.0', includeSmil: false, includeAudio: false })
+    await createSampleEpub3(noOverlaysPath, { title: 'Dune', author: 'Frank Herbert', isbn: '9780441172719', epubVersion: '3.0', includeSmil: false, includeAudio: false })
+    await createSampleEpub3(noAudioPath, { title: 'Dune', author: 'Frank Herbert', isbn: '9780441172719', epubVersion: '3.0', includeSmil: true, includeAudio: false })
+
+    // Simulate a legacy invalid link that existed prior to validation
+    existingAudiobookItem.extraData = {
+      epub3File: {
+        ino: '999',
+        metadata: { path: noAudioPath.replace(/\\/g, '/') },
+        isEpub3: true,
+        hasMediaOverlays: true,
+        hasEmbeddedAudio: false
+      }
+    }
+    existingAudiobookItem.changed('extraData', true)
+    await existingAudiobookItem.save()
+
+    // LibraryItem.hasEpub3 must immediately return false for invalid linked epub3File
+    const preScanItem = await Database.libraryItemModel.getExpandedById(existingAudiobookItem.id)
+    expect(preScanItem.hasEpub3).to.be.false
+
+    // Scan must skip all 3 invalid files and unlink the legacy invalid link
+    const stats = await Epub3Scanner.scanEpub3Folders(library)
+    expect(stats.discovered).to.equal(0)
+    expect(stats.invalidSkipped).to.equal(3)
+    expect(stats.linked).to.equal(0)
+    expect(stats.standaloneAdded).to.equal(0)
+    expect(stats.unlinked).to.equal(1)
+
+    const postScanItem = await Database.libraryItemModel.getExpandedById(existingAudiobookItem.id)
+    expect(postScanItem.extraData?.epub3File).to.be.undefined
+    expect(postScanItem.hasEpub3).to.be.false
+
+    // Status endpoint reports all 3 as invalid with clear reasons and no suggested matches
+    const status = await Epub3Scanner.getLibraryEpub3Status(library)
+    expect(status.files).to.have.lengthOf(3)
+    for (const f of status.files) {
+      expect(f.isValidEpub3).to.be.false
+      expect(f.validationError).to.be.a('string').and.not.be.empty
+      expect(f.suggestedMatches).to.deep.equal([])
+    }
+
+    // Manual linking must reject each invalid file
+    for (const invalidPath of [epub2Path, noOverlaysPath, noAudioPath]) {
+      let err = null
+      try {
+        await Epub3Scanner.linkEpub3ToLibraryItem(library, postScanItem, invalidPath)
+      } catch (e) {
+        err = e
+      }
+      expect(err).to.be.an('error')
+      expect(err.message).to.include('Cannot link EPUB3:')
+    }
   })
 })

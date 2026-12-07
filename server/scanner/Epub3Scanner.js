@@ -59,6 +59,30 @@ async function safeRealpathPOSIX(targetPath) {
 }
 
 /**
+ * Validate that parsed EPUB overlay metadata represents a real EPUB3 file
+ * with SMIL 3.0 media overlays and embedded audio tracks present inside the archive.
+ *
+ * @param {Object|null|undefined} overlayData
+ * @returns {{ valid: boolean, reason: string|null }}
+ */
+function validateEpub3OverlayData(overlayData) {
+  if (!overlayData) {
+    return { valid: false, reason: 'Selected file is not a valid EPUB archive' }
+  }
+  if (!overlayData.isEpub3) {
+    const ver = overlayData.epubVersion ? `EPUB ${overlayData.epubVersion}` : 'unknown EPUB version'
+    return { valid: false, reason: `Not an EPUB3 file (${ver})` }
+  }
+  if (!overlayData.hasMediaOverlays) {
+    return { valid: false, reason: 'Missing SMIL 3.0 media overlays (no synchronized read-along cues)' }
+  }
+  if (!overlayData.hasEmbeddedAudio) {
+    return { valid: false, reason: 'Missing embedded audio tracks inside the EPUB3 archive' }
+  }
+  return { valid: true, reason: null }
+}
+
+/**
  * Build an EBookFile-compatible linked EPUB3 descriptor stored in LibraryItem.extraData.epub3File.
  *
  * @param {Object} discoveredFile
@@ -121,14 +145,17 @@ class Epub3Scanner {
   }
 
   /**
-   * Discover all valid .epub files across a library's configured epub3Folders.
-   * Skips symlinks escaping the configured folder and skips corrupt/unparseable EPUB archives.
+   * Discover .epub files across a library's configured epub3Folders and validate that each
+   * is a true EPUB3 archive with SMIL 3.0 media overlays and embedded audio.
+   * Skips symlinks escaping the configured folder and, by default, skips invalid files.
    *
    * @param {{ id: string, fullPath: string }[]} epub3Folders
+   * @param {{ includeInvalid?: boolean }} [options]
    * @returns {Promise<Array>}
    */
-  async discoverEpub3Files(epub3Folders) {
+  async discoverEpub3Files(epub3Folders, options = {}) {
     if (!Array.isArray(epub3Folders) || !epub3Folders.length) return []
+    const includeInvalid = !!options.includeInvalid
 
     const discovered = []
     for (const folder of epub3Folders) {
@@ -160,9 +187,10 @@ class Epub3Scanner {
         if (!stats || !stats.ino) continue
 
         const overlayData = await parseEpub3MediaOverlays.parse(fullPath)
-        if (!overlayData) {
-          Logger.warn(`[Epub3Scanner] Skipping corrupt or unreadable EPUB archive at "${fullPath}"`)
-          continue
+        const validation = validateEpub3OverlayData(overlayData)
+        if (!validation.valid) {
+          Logger.warn(`[Epub3Scanner] Skipping invalid EPUB3 "${fullPath}": ${validation.reason}`)
+          if (!includeInvalid) continue
         }
 
         const folderMeta = fileItem.reldirpath
@@ -170,7 +198,7 @@ class Epub3Scanner {
           : null
         const filenameTitle = Path.basename(fullPath, Path.extname(fullPath))
 
-        const opfMeta = overlayData.metadata || {}
+        const opfMeta = overlayData?.metadata || {}
         const title = opfMeta.title || folderMeta?.title || filenameTitle
         const authors = opfMeta.authors?.length ? opfMeta.authors : folderMeta?.authors || []
 
@@ -201,13 +229,15 @@ class Epub3Scanner {
           language: opfMeta.language || null,
           genres: opfMeta.genres || [],
           tags: opfMeta.tags || [],
-          ebookCoverPath: overlayData.ebookCoverPath || null,
-          epubVersion: overlayData.epubVersion || null,
-          isEpub3: !!overlayData.isEpub3,
-          hasMediaOverlays: !!overlayData.hasMediaOverlays,
-          hasEmbeddedAudio: !!overlayData.hasEmbeddedAudio,
-          duration: overlayData.totalDuration || 0,
-          cueCount: overlayData.cues?.length || 0
+          ebookCoverPath: overlayData?.ebookCoverPath || null,
+          epubVersion: overlayData?.epubVersion || null,
+          isEpub3: !!overlayData?.isEpub3,
+          hasMediaOverlays: !!overlayData?.hasMediaOverlays,
+          hasEmbeddedAudio: !!overlayData?.hasEmbeddedAudio,
+          isValidEpub3: validation.valid,
+          validationError: validation.reason,
+          duration: overlayData?.totalDuration || 0,
+          cueCount: overlayData?.cues?.length || 0
         })
       }
     }
@@ -321,6 +351,7 @@ class Epub3Scanner {
   async scanEpub3Folders(library, libraryScan = null) {
     const stats = {
       discovered: 0,
+      invalidSkipped: 0,
       linked: 0,
       updated: 0,
       standaloneAdded: 0,
@@ -354,9 +385,22 @@ class Epub3Scanner {
       else Logger.info(`[Epub3Scanner] ${msg}`)
     }
 
-    const discoveredFiles = await this.discoverEpub3Files(epub3Folders)
+    const allFiles = await this.discoverEpub3Files(epub3Folders, { includeInvalid: true })
+    const discoveredFiles = []
+    const invalidByPath = new Map()
+    for (const file of allFiles) {
+      if (file.isValidEpub3) {
+        discoveredFiles.push(file)
+      } else {
+        invalidByPath.set(file.metadata.path, file)
+      }
+    }
     stats.discovered = discoveredFiles.length
-    log(LogLevel.INFO, `Discovered ${discoveredFiles.length} EPUB3 file(s) across ${epub3Folders.length} EPUB3 folder(s)`)
+    stats.invalidSkipped = invalidByPath.size
+    log(
+      LogLevel.INFO,
+      `Discovered ${discoveredFiles.length} valid EPUB3 file(s) across ${epub3Folders.length} EPUB3 folder(s)${invalidByPath.size ? ` (${invalidByPath.size} invalid skipped)` : ''}`
+    )
 
     const existingItems = await Database.libraryItemModel.findAllExpandedWhere({
       libraryId: library.id
@@ -410,8 +454,15 @@ class Epub3Scanner {
       }
 
       if (!matchedFile) {
+        const invalidFile = invalidByPath.get(existingPath) || null
         if (isStandalone) {
-          if (!item.isMissing) {
+          if (invalidFile) {
+            // Previously imported standalone item failed EPUB3+audio validation: remove DB item (never touching disk file)
+            await this.removeReplacedStandaloneItem(item, null)
+            stats.standaloneRemoved++
+            if (libraryScan) libraryScan.resultsRemoved++
+            log(LogLevel.WARN, `Removed invalid standalone EPUB3 item "${item.media?.title}" (${invalidFile.validationError})`)
+          } else if (!item.isMissing) {
             item.isMissing = true
             await item.save()
             updatedItemsById.set(item.id, item)
@@ -432,7 +483,11 @@ class Epub3Scanner {
           await item.save()
           updatedItemsById.set(item.id, item)
           stats.unlinked++
-          log(LogLevel.INFO, `Unlinked removed EPUB3 file "${existingPath}" from audiobook "${item.media?.title}"`)
+          if (invalidFile) {
+            log(LogLevel.WARN, `Unlinked invalid EPUB3 file "${existingPath}" from audiobook "${item.media?.title}": ${invalidFile.validationError}`)
+          } else {
+            log(LogLevel.INFO, `Unlinked removed EPUB3 file "${existingPath}" from audiobook "${item.media?.title}"`)
+          }
         }
         continue
       }
@@ -598,7 +653,23 @@ class Epub3Scanner {
 
     const stats = await fileUtils.getFileTimestampsWithIno(targetPath)
     const overlayData = await parseEpub3MediaOverlays.parse(targetPath, { bypassCache: true })
-    if (!stats || !overlayData) return ScanResult.NOTHING
+    if (!stats) return ScanResult.NOTHING
+
+    const validation = validateEpub3OverlayData(overlayData)
+    if (!validation.valid) {
+      Logger.warn(`[Epub3Scanner] Rescan found invalid EPUB3 at "${targetPath}": ${validation.reason}`)
+      if (!isStandalone) {
+        const nextExtra = { ...(libraryItem.extraData || {}) }
+        delete nextExtra.epub3File
+        libraryItem.extraData = nextExtra
+        libraryItem.changed('extraData', true)
+        await libraryItem.save()
+        const expanded = await Database.libraryItemModel.getExpandedById(libraryItem.id)
+        if (expanded) SocketAuthority.libraryItemEmitter('item_updated', expanded)
+        return ScanResult.UPDATED
+      }
+      return ScanResult.NOTHING
+    }
 
     const updatedMeta = {
       ...(epub3File?.metadata || {}),
@@ -993,8 +1064,9 @@ class Epub3Scanner {
     }
 
     const overlayData = await parseEpub3MediaOverlays.parse(realFilePath, { bypassCache: true })
-    if (!overlayData) {
-      throw new Error('Selected file is not a valid EPUB archive')
+    const validation = validateEpub3OverlayData(overlayData)
+    if (!validation.valid) {
+      throw new Error(`Cannot link EPUB3: ${validation.reason}`)
     }
 
     const folderPath = fileUtils.filePathToPOSIX(containingFolder.fullPath || containingFolder.path)
@@ -1157,7 +1229,7 @@ class Epub3Scanner {
    */
   async getLibraryEpub3Status(library) {
     const epub3Folders = library.settings?.epub3Folders || []
-    const discoveredFiles = await this.discoverEpub3Files(epub3Folders)
+    const discoveredFiles = await this.discoverEpub3Files(epub3Folders, { includeInvalid: true })
     const existingItems = await Database.libraryItemModel.findAllExpandedWhere({
       libraryId: library.id
     })
@@ -1174,7 +1246,7 @@ class Epub3Scanner {
 
     const files = discoveredFiles.map((file) => {
       const linkedItem = linkedByPath.get(file.metadata.path) || null
-      const { suggestions } = this.scoreMatchingLibraryItems(file, audiobookCandidates)
+      const { suggestions } = file.isValidEpub3 ? this.scoreMatchingLibraryItems(file, audiobookCandidates) : { suggestions: [] }
 
       return {
         ino: file.ino,
@@ -1191,6 +1263,8 @@ class Epub3Scanner {
         isEpub3: file.isEpub3,
         hasMediaOverlays: file.hasMediaOverlays,
         hasEmbeddedAudio: file.hasEmbeddedAudio,
+        isValidEpub3: !!file.isValidEpub3,
+        validationError: file.validationError || null,
         duration: file.duration,
         cueCount: file.cueCount,
         linkedLibraryItemId: linkedItem?.id || null,
@@ -1214,3 +1288,4 @@ module.exports = new Epub3Scanner()
 module.exports.normalizeMatchString = normalizeMatchString
 module.exports.normalizeIdentifier = normalizeIdentifier
 module.exports.buildEpub3FileObject = buildEpub3FileObject
+module.exports.validateEpub3OverlayData = validateEpub3OverlayData

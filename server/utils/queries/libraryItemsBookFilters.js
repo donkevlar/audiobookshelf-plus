@@ -1854,15 +1854,13 @@ module.exports = {
       bookWhere.push(Sequelize.literal(`(book.ebookFile IS NULL AND (libraryItem.extraData IS NULL OR COALESCE(json_valid(libraryItem.extraData), 0) = 0 OR json_extract(libraryItem.extraData, '$.epub3File') IS NULL))`))
     }
 
-    // Has EPUB3 Read-Along
+    // Has EPUB3 Read-Along (requires valid EPUB3 with SMIL media overlays and embedded audio)
+    const validLinkedEpub3Sql = `(COALESCE(json_valid(libraryItem.extraData), 0) = 1 AND COALESCE(json_extract(libraryItem.extraData, '$.epub3File.isEpub3'), 0) = 1 AND COALESCE(json_extract(libraryItem.extraData, '$.epub3File.hasMediaOverlays'), 0) = 1 AND COALESCE(json_extract(libraryItem.extraData, '$.epub3File.hasEmbeddedAudio'), 0) = 1)`
+    const validEbookEpub3Sql = `(COALESCE(json_valid(book.ebookFile), 0) = 1 AND COALESCE(json_extract(book.ebookFile, '$.hasMediaOverlays'), 0) = 1 AND COALESCE(json_extract(book.ebookFile, '$.hasEmbeddedAudio'), 0) = 1)`
     if (filter.hasEpub3 === true) {
-      bookWhere.push(
-        Sequelize.literal(`((COALESCE(json_valid(libraryItem.extraData), 0) = 1 AND json_extract(libraryItem.extraData, '$.epub3File') IS NOT NULL) OR (COALESCE(json_valid(book.ebookFile), 0) = 1 AND COALESCE(json_extract(book.ebookFile, '$.hasMediaOverlays'), 0) = 1))`)
-      )
+      bookWhere.push(Sequelize.literal(`(${validLinkedEpub3Sql} OR ${validEbookEpub3Sql})`))
     } else if (filter.hasEpub3 === false) {
-      bookWhere.push(
-        Sequelize.literal(`((libraryItem.extraData IS NULL OR COALESCE(json_valid(libraryItem.extraData), 0) = 0 OR json_extract(libraryItem.extraData, '$.epub3File') IS NULL) AND (book.ebookFile IS NULL OR COALESCE(json_valid(book.ebookFile), 0) = 0 OR COALESCE(json_extract(book.ebookFile, '$.hasMediaOverlays'), 0) != 1))`)
-      )
+      bookWhere.push(Sequelize.literal(`(NOT ${validLinkedEpub3Sql} AND NOT ${validEbookEpub3Sql})`))
     }
 
     // Explicit

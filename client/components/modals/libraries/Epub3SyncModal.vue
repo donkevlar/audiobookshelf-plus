@@ -9,7 +9,10 @@
     <div class="px-4 py-5 w-full text-sm rounded-lg bg-bg shadow-lg border border-black-300 relative overflow-y-auto" style="max-height: 80vh">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-white/10">
         <div>
-          <p class="text-sm text-gray-300">{{ epub3Folders.length }} EPUB3 folder(s) configured · {{ files.length }} EPUB file(s) discovered</p>
+          <p class="text-sm text-gray-300">
+            {{ epub3Folders.length }} EPUB3 folder(s) configured · {{ validFileCount }} valid EPUB3 file(s)
+            <span v-if="invalidFileCount > 0" class="text-red-300">· {{ invalidFileCount }} invalid (skipped)</span>
+          </p>
         </div>
         <div class="flex items-center gap-2">
           <ui-btn small color="bg-primary" :loading="loading" @click="loadFiles">Refresh</ui-btn>
@@ -27,20 +30,25 @@
       </div>
 
       <div v-else class="space-y-3">
-        <div v-for="file in files" :key="file.path" class="p-3 rounded-md bg-primary/60 border border-white/10">
+        <div v-for="file in files" :key="file.path" class="p-3 rounded-md border" :class="file.isValidEpub3 === false ? 'bg-error/10 border-error/40' : 'bg-primary/60 border-white/10'">
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div class="min-w-0 flex-1">
               <div class="flex items-center flex-wrap gap-2">
                 <p class="font-semibold text-base text-white truncate">{{ file.title || file.filename }}</p>
-                <span v-if="file.hasMediaOverlays" class="px-2 py-0.5 text-xs rounded bg-success/30 text-green-200 border border-success/50">
-                  EPUB3 Read-Along ({{ file.cueCount }} cues)
+                <span v-if="file.isValidEpub3 === false" class="px-2 py-0.5 text-xs rounded bg-error/30 text-red-200 border border-error/60">
+                  Invalid: {{ file.validationError || 'Not a valid EPUB3 with audio' }}
                 </span>
-                <span v-else-if="file.isEpub3" class="px-2 py-0.5 text-xs rounded bg-info/30 text-blue-200 border border-info/50">
-                  EPUB {{ file.epubVersion }}
-                </span>
-                <span v-if="file.hasEmbeddedAudio" class="px-2 py-0.5 text-xs rounded bg-info/20 text-blue-200 border border-info/40">
-                  Embedded Audio ({{ $elapsedPretty(file.duration) }})
-                </span>
+                <template v-else>
+                  <span v-if="file.hasMediaOverlays" class="px-2 py-0.5 text-xs rounded bg-success/30 text-green-200 border border-success/50">
+                    EPUB3 Read-Along ({{ file.cueCount }} cues)
+                  </span>
+                  <span v-else-if="file.isEpub3" class="px-2 py-0.5 text-xs rounded bg-info/30 text-blue-200 border border-info/50">
+                    EPUB {{ file.epubVersion }}
+                  </span>
+                  <span v-if="file.hasEmbeddedAudio" class="px-2 py-0.5 text-xs rounded bg-info/20 text-blue-200 border border-info/40">
+                    Embedded Audio ({{ $elapsedPretty(file.duration) }})
+                  </span>
+                </template>
               </div>
               <p v-if="file.authors && file.authors.length" class="text-xs text-gray-300 mt-0.5">{{ file.authors.join(', ') }}</p>
               <p class="text-xs font-mono text-gray-400 truncate mt-1" :title="file.path">{{ file.relPath }}</p>
@@ -56,14 +64,17 @@
               <template v-else-if="file.linkedLibraryItemId && file.isStandalone">
                 <span class="px-2 py-1 text-xs rounded bg-warning/20 text-yellow-200">Standalone EPUB3</span>
               </template>
+              <template v-else-if="file.isValidEpub3 === false">
+                <span class="px-2 py-1 text-xs rounded bg-error/20 text-red-200">Skipped</span>
+              </template>
               <template v-else>
                 <span class="px-2 py-1 text-xs rounded bg-gray-700 text-gray-300">Unlinked</span>
               </template>
             </div>
           </div>
 
-          <!-- Suggested matches for unlinked or standalone files -->
-          <div v-if="(!file.linkedLibraryItemId || file.isStandalone) && file.suggestedMatches && file.suggestedMatches.length" class="mt-3 pt-2 border-t border-white/10">
+          <!-- Suggested matches for valid unlinked or standalone files -->
+          <div v-if="file.isValidEpub3 !== false && (!file.linkedLibraryItemId || file.isStandalone) && file.suggestedMatches && file.suggestedMatches.length" class="mt-3 pt-2 border-t border-white/10">
             <p class="text-xs font-semibold text-gray-300 mb-1.5">Suggested Audiobook Matches:</p>
             <div class="flex flex-wrap gap-2">
               <button
@@ -82,7 +93,7 @@
           </div>
 
           <!-- Manual search to link to any existing audiobook -->
-          <div v-if="!file.linkedLibraryItemId || file.isStandalone" class="mt-2 pt-2 border-t border-white/5">
+          <div v-if="file.isValidEpub3 !== false && (!file.linkedLibraryItemId || file.isStandalone)" class="mt-2 pt-2 border-t border-white/5">
             <div class="flex items-center gap-2">
               <ui-text-input
                 v-model="searchQueries[file.path]"
@@ -137,6 +148,12 @@ export default {
       set(val) {
         this.$emit('input', val)
       }
+    },
+    validFileCount() {
+      return this.files.filter((f) => f.isValidEpub3 !== false).length
+    },
+    invalidFileCount() {
+      return this.files.filter((f) => f.isValidEpub3 === false).length
     }
   },
   watch: {
@@ -180,7 +197,9 @@ export default {
       this.scanning = true
       try {
         const stats = await this.$axios.$post(`/api/libraries/${this.libraryId}/epub3/scan`)
-        this.$toast.success(this.$getString('ToastEpub3ScanSuccess', [stats.discovered || 0, stats.linked || 0, stats.standaloneAdded || 0]))
+        const baseMsg = this.$getString('ToastEpub3ScanSuccess', [stats.discovered || 0, stats.linked || 0, stats.standaloneAdded || 0])
+        const skippedMsg = stats.invalidSkipped ? ` (${stats.invalidSkipped} invalid skipped)` : ''
+        this.$toast.success(`${baseMsg}${skippedMsg}`)
         await this.loadFiles()
       } catch (error) {
         console.error('Failed to scan EPUB3 folders', error)
