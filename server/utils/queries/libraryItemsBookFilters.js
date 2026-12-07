@@ -293,6 +293,8 @@ module.exports = {
       return [[Sequelize.literal(`mediaProgresses.createdAt ${dir} NULLS LAST`)]]
     } else if (sortBy === 'progress.finishedAt') {
       return [[Sequelize.literal(`mediaProgresses.finishedAt ${dir} NULLS LAST`)]]
+    } else if (sortBy === 'audibleRating') {
+      return [[Sequelize.literal(`CAST(CASE WHEN COALESCE(json_valid(libraryItem.extraData), 0) = 1 THEN json_extract(libraryItem.extraData, '$.audibleRating.averageRating') ELSE NULL END AS REAL) ${dir} NULLS LAST`)]]
     } else if (sortBy === 'random') {
       return [Database.sequelize.random()]
     }
@@ -590,6 +592,49 @@ module.exports = {
     } else if (filterGroup === 'recent') {
       libraryItemWhere['createdAt'] = {
         [Sequelize.Op.gte]: new Date(new Date() - 60 * 24 * 60 * 60 * 1000) // 60 days ago
+      }
+    } else if (filterGroup === 'audibleRating') {
+      if (filterValue === 'unrated') {
+        libraryItemWhere[Sequelize.Op.and] = [
+          Sequelize.literal(`(libraryItem.extraData IS NULL OR COALESCE(json_valid(libraryItem.extraData), 0) = 0 OR json_extract(libraryItem.extraData, '$.audibleRating.averageRating') IS NULL)`)
+        ]
+      } else {
+        const minRating = parseFloat(filterValue)
+        if (!isNaN(minRating) && minRating > 0) {
+          libraryItemWhere[Sequelize.Op.and] = [
+            Sequelize.literal(`(COALESCE(json_valid(libraryItem.extraData), 0) = 1 AND CAST(json_extract(libraryItem.extraData, '$.audibleRating.averageRating') AS REAL) >= ${minRating})`)
+          ]
+        }
+      }
+    } else if (filterGroup === 'personalRating') {
+      const bookRatings = user?.extraData?.bookRatings || {}
+      const entries = Object.entries(bookRatings).filter(([, r]) => Number.isInteger(Number(r)) && Number(r) >= 1 && Number(r) <= 5)
+      if (filterValue === 'unrated') {
+        const ratedIds = entries.map(([id]) => id)
+        if (ratedIds.length) {
+          libraryItemWhere.id = {
+            [Sequelize.Op.notIn]: ratedIds
+          }
+        }
+      } else if (filterValue === 'rated') {
+        const ratedIds = entries.map(([id]) => id)
+        libraryItemWhere.id = {
+          [Sequelize.Op.in]: ratedIds.length ? ratedIds : ['__no_rated_items__']
+        }
+      } else if (filterValue === '4plus' || filterValue === '3plus') {
+        const minStars = filterValue === '4plus' ? 4 : 3
+        const matchingIds = entries.filter(([, r]) => Number(r) >= minStars).map(([id]) => id)
+        libraryItemWhere.id = {
+          [Sequelize.Op.in]: matchingIds.length ? matchingIds : ['__no_rated_items__']
+        }
+      } else {
+        const exactStars = parseInt(filterValue, 10)
+        if (exactStars >= 1 && exactStars <= 5) {
+          const matchingIds = entries.filter(([, r]) => Number(r) === exactStars).map(([id]) => id)
+          libraryItemWhere.id = {
+            [Sequelize.Op.in]: matchingIds.length ? matchingIds : ['__no_rated_items__']
+          }
+        }
       }
     }
 

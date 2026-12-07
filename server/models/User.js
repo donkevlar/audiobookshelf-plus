@@ -636,6 +636,7 @@ class User extends Model {
       itemTagsSelected: [...itemTagsSelected],
       hasOpenIDLink: !!this.authOpenIDSub,
       brandingColorScheme: this.extraData?.brandingColorScheme || null,
+      bookRatings: { ...(this.extraData?.bookRatings || {}) },
       brandingCustomColors: this.extraData?.brandingCustomColors || null,
       homeShelvesByLibrary: this.extraData?.homeShelvesByLibrary || {}
     }
@@ -985,6 +986,28 @@ class User extends Model {
     this.changed('extraData', true)
     await this.save()
     return true
+  }
+
+  /**
+   * Set or clear a personal 1-5 star rating for a library item.
+   *
+   * @param {string} libraryItemId
+   * @param {number|null} rating - integer 1..5, or null/0 to clear
+   * @returns {Promise<number|null>}
+   */
+  async setBookRating(libraryItemId, rating) {
+    const nextExtra = { ...(this.extraData || {}) }
+    const nextRatings = { ...(nextExtra.bookRatings || {}) }
+    if (rating === null || rating === 0) {
+      delete nextRatings[libraryItemId]
+    } else {
+      nextRatings[libraryItemId] = rating
+    }
+    nextExtra.bookRatings = nextRatings
+    this.extraData = nextExtra
+    this.changed('extraData', true)
+    await this.save()
+    return rating === null || rating === 0 ? null : rating
   }
 
   /**

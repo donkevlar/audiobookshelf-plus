@@ -1,5 +1,5 @@
 <template>
-  <div v-if="shouldShow" class="mt-2 mb-1 flex items-center flex-wrap gap-2">
+  <div v-if="shouldShow" class="inline-flex items-center flex-wrap gap-2">
     <button
       v-if="rating"
       type="button"

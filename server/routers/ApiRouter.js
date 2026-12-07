@@ -207,6 +207,7 @@ class ApiRouter {
     this.router.post('/me/ereader-devices', MeController.updateUserEReaderDevices.bind(this))
     this.router.patch('/me/branding', MeController.updateUserBranding.bind(this))
     this.router.patch('/me/libraries/:id/home-shelves', MeController.updateUserLibraryHomeShelves.bind(this))
+    this.router.patch('/me/item/:id/rating', MeController.updateBookRating.bind(this))
 
     //
     // Backup Routes

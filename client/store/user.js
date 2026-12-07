@@ -208,5 +208,18 @@ export const mutations = {
     if (!settings) return
     localStorage.setItem('userSettings', JSON.stringify(settings))
     state.settings = settings
+  },
+  setBookRating(state, { libraryItemId, rating }) {
+    if (!state.user || !libraryItemId) return
+    const nextRatings = { ...(state.user.bookRatings || {}) }
+    if (rating === null || rating === 0) {
+      delete nextRatings[libraryItemId]
+    } else {
+      nextRatings[libraryItemId] = rating
+    }
+    state.user = {
+      ...state.user,
+      bookRatings: nextRatings
+    }
   }
 }

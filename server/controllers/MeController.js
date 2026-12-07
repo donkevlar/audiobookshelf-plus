@@ -743,5 +743,42 @@ class MeController {
     SocketAuthority.clientEmitter(req.user.id, 'user_updated', userJson)
     res.json({ homeShelves, user: userJson })
   }
+
+  /**
+   * PATCH: /api/me/item/:id/rating
+   * Set or clear the current user's personal 1-5 star rating for a book.
+   * Body: { rating: 1|2|3|4|5|null }
+   *
+   * @param {RequestWithUser} req
+   * @param {Response} res
+   */
+  async updateBookRating(req, res) {
+    const libraryItem = await Database.libraryItemModel.getExpandedById(req.params.id)
+    if (!libraryItem) {
+      return res.status(404).send('Library item not found')
+    }
+    if (!req.user.checkCanAccessLibraryItem(libraryItem)) {
+      return res.sendStatus(403)
+    }
+
+    const rawRating = req.body?.rating
+    let normalizedRating = null
+    if (rawRating !== null && rawRating !== undefined && rawRating !== 0 && rawRating !== '') {
+      const num = Number(rawRating)
+      if (!Number.isInteger(num) || num < 1 || num > 5) {
+        return res.status(400).send('Invalid rating. Must be an integer between 1 and 5, or null to clear.')
+      }
+      normalizedRating = num
+    }
+
+    const savedRating = await req.user.setBookRating(libraryItem.id, normalizedRating)
+    const userJson = req.user.toOldJSONForBrowser()
+    SocketAuthority.clientEmitter(req.user.id, 'user_updated', userJson)
+    res.json({
+      libraryItemId: libraryItem.id,
+      rating: savedRating,
+      bookRatings: userJson.bookRatings
+    })
+  }
 }
 module.exports = new MeController()

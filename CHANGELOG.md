@@ -23,6 +23,21 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.13] — 2026-12-07
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.13` (`donkevlar/audiobookshelf:2.38.0-epub3.13`)
+
+### Added
+- **Personal 5-Star Rating System**:
+  - Per-user 5-star rating stored in `user.extraData.bookRatings` (`PATCH /api/me/item/:id/rating`) with zero schema changes and instant Socket.IO sync.
+  - Interactive 5-star picker on book detail pages (Web UI & Android Plus app) and subtle emerald `★` personal rating badges on bookshelf cards.
+- **Rating Filters & Sorting**:
+  - Filter book libraries by **My Rating** (`5 Stars` .. `1 Star`, `4+ Stars`, `3+ Stars`, `Rated`, `Unrated`) or **Audible Rating** (`4.5+`, `4.0+`, `3.5+`, `3.0+`, `Unrated`) on both Web UI and Android Plus app.
+  - Added **Audible Rating** sort option to book libraries.
+
+---
+
 ## [v2.38.0+epub3.12] — 2026-12-07
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

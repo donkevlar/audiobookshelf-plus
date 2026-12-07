@@ -143,6 +143,10 @@ export default {
           value: 'progress.finishedAt'
         },
         {
+          text: 'Audible Rating',
+          value: 'audibleRating'
+        },
+        {
           text: this.$strings.LabelRandomly,
           value: 'random'
         }

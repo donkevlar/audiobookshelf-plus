@@ -45,7 +45,10 @@
               </p>
               <p v-else class="mb-2 mt-0.5 text-gray-200 text-xl">by Unknown</p>
 
-              <widgets-audible-rating-badge v-if="isBook" :library-item="libraryItem" @open-reviews="openAudibleReviews" @rating-loaded="onAudibleRatingUpdated" />
+              <div v-if="isBook" class="flex flex-wrap items-center gap-2 mt-2 mb-1">
+                <widgets-audible-rating-badge :library-item="libraryItem" @open-reviews="openAudibleReviews" @rating-loaded="onAudibleRatingUpdated" />
+                <widgets-personal-rating-stars :library-item-id="libraryItemId" />
+              </div>
 
               <content-library-item-details :library-item="libraryItem" />
             </div>

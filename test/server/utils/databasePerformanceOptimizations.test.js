@@ -367,4 +367,106 @@ describe('Database Performance Optimizations', function () {
     expect(searchRes.narrators[0].name).to.equal('Ray Porter')
     expect(searchRes.narrators[0].numBooks).to.equal(3)
   })
+
+  it('supports personal 5-star ratings and filtering/sorting by personal or Audible ratings', async function () {
+    // Set Audible ratings on two books (one high 4.9, one 3.8)
+    const hailMaryLi = await Database.libraryItemModel.findByPk(bookIds.hailmary.liId)
+    hailMaryLi.extraData = { audibleRating: { asin: 'B08G9PRS1K', averageRating: 4.9, numRatings: 300000, fetchedAt: Date.now() } }
+    hailMaryLi.changed('extraData', true)
+    await hailMaryLi.save()
+
+    const mist1Li = await Database.libraryItemModel.findByPk(bookIds.mist1.liId)
+    mist1Li.extraData = { audibleRating: { asin: 'B002V0QR5Q', averageRating: 3.8, numRatings: 50000, fetchedAt: Date.now() } }
+    mist1Li.changed('extraData', true)
+    await mist1Li.save()
+
+    // Set personal ratings for rootUser
+    await rootUser.setBookRating(bookIds.hailmary.liId, 5)
+    await rootUser.setBookRating(bookIds.mist1.liId, 3)
+    expect(rootUser.toOldJSONForBrowser().bookRatings[bookIds.hailmary.liId]).to.equal(5)
+
+    // Filter by personalRating.5
+    const fiveStar = await Database.libraryItemModel.getByFilterAndSort(library, rootUser, {
+      filterBy: `personalRating.${Buffer.from('5').toString('base64')}`,
+      sortBy: 'media.metadata.title',
+      sortDesc: false,
+      limit: 20,
+      offset: 0,
+      collapseseries: false,
+      include: [],
+      mediaType: 'book'
+    })
+    expect(fiveStar.count).to.equal(1)
+    expect(fiveStar.libraryItems[0].id).to.equal(bookIds.hailmary.liId)
+
+    // Filter by personalRating.3plus (both 5 and 3)
+    const threePlus = await Database.libraryItemModel.getByFilterAndSort(library, rootUser, {
+      filterBy: `personalRating.${Buffer.from('3plus').toString('base64')}`,
+      sortBy: 'media.metadata.title',
+      sortDesc: false,
+      limit: 20,
+      offset: 0,
+      collapseseries: false,
+      include: [],
+      mediaType: 'book'
+    })
+    expect(threePlus.count).to.equal(2)
+
+    // Filter by personalRating.unrated (7 - 2 = 5)
+    const personalUnrated = await Database.libraryItemModel.getByFilterAndSort(library, rootUser, {
+      filterBy: `personalRating.${Buffer.from('unrated').toString('base64')}`,
+      sortBy: 'media.metadata.title',
+      sortDesc: false,
+      limit: 20,
+      offset: 0,
+      collapseseries: false,
+      include: [],
+      mediaType: 'book'
+    })
+    expect(personalUnrated.count).to.equal(5)
+
+    // Filter by audibleRating.4.5 (only Project Hail Mary)
+    const audibleHigh = await Database.libraryItemModel.getByFilterAndSort(library, rootUser, {
+      filterBy: `audibleRating.${Buffer.from('4.5').toString('base64')}`,
+      sortBy: 'media.metadata.title',
+      sortDesc: false,
+      limit: 20,
+      offset: 0,
+      collapseseries: false,
+      include: [],
+      mediaType: 'book'
+    })
+    expect(audibleHigh.count).to.equal(1)
+    expect(audibleHigh.libraryItems[0].id).to.equal(bookIds.hailmary.liId)
+
+    // Filter by audibleRating.unrated (5 books without audibleRating)
+    const audibleUnrated = await Database.libraryItemModel.getByFilterAndSort(library, rootUser, {
+      filterBy: `audibleRating.${Buffer.from('unrated').toString('base64')}`,
+      sortBy: 'media.metadata.title',
+      sortDesc: false,
+      limit: 20,
+      offset: 0,
+      collapseseries: false,
+      include: [],
+      mediaType: 'book'
+    })
+    expect(audibleUnrated.count).to.equal(5)
+
+    // Sort by audibleRating DESC -> Hail Mary (4.9) then Final Empire (3.8)
+    const sortedByAudible = await Database.libraryItemModel.getByFilterAndSort(library, rootUser, {
+      sortBy: 'audibleRating',
+      sortDesc: true,
+      limit: 10,
+      offset: 0,
+      collapseseries: false,
+      include: [],
+      mediaType: 'book'
+    })
+    expect(sortedByAudible.libraryItems[0].id).to.equal(bookIds.hailmary.liId)
+    expect(sortedByAudible.libraryItems[1].id).to.equal(bookIds.mist1.liId)
+
+    // Clear personal rating
+    await rootUser.setBookRating(bookIds.hailmary.liId, null)
+    expect(rootUser.toOldJSONForBrowser().bookRatings[bookIds.hailmary.liId]).to.be.undefined
+  })
 })
