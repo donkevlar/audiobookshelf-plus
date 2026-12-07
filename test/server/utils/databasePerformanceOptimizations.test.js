@@ -469,4 +469,53 @@ describe('Database Performance Optimizations', function () {
     await rootUser.setBookRating(bookIds.hailmary.liId, null)
     expect(rootUser.toOldJSONForBrowser().bookRatings[bookIds.hailmary.liId]).to.be.undefined
   })
+
+  it('batch-syncs Audible ratings via LibraryController.syncAudibleRatings (afterFind media.asin regression)', async function () {
+    const AudibleRatingProvider = require('../../../server/providers/AudibleRatingProvider')
+
+    // Assign ASINs to two books that do not yet have cached ratings
+    await Database.bookModel.update({ asin: 'B000TEST01' }, { where: { id: bookIds.mist3.bookId } })
+    await Database.bookModel.update({ asin: 'B000TEST02' }, { where: { id: bookIds.mist2.bookId } })
+
+    const origBatch = AudibleRatingProvider.fetchRatingsBatch
+    AudibleRatingProvider.fetchRatingsBatch = async (asins) => {
+      const map = new Map()
+      for (const a of asins) {
+        map.set(a, {
+          asin: a,
+          region: 'us',
+          averageRating: a === 'B000TEST01' ? 4.8 : 4.4,
+          numRatings: 12000,
+          numReviews: 500,
+          fetchedAt: Date.now()
+        })
+      }
+      return map
+    }
+
+    try {
+      const syncRes = await new Promise((resolve, reject) => {
+        const req = { user: rootUser, library, query: {} }
+        const res = {
+          json: (payload) => resolve(payload),
+          status: (code) => ({ send: (msg) => reject(new Error(`HTTP ${code}: ${msg}`)) }),
+          sendStatus: (code) => reject(new Error(`HTTP ${code}`))
+        }
+        LibraryController.syncAudibleRatings(req, res).catch(reject)
+      })
+
+      expect(syncRes.total).to.equal(2)
+      expect(syncRes.updated).to.equal(2)
+      expect(syncRes.skipped).to.equal(0)
+      expect(syncRes.notFound).to.equal(0)
+
+      const updatedMist3 = await Database.libraryItemModel.findByPk(bookIds.mist3.liId)
+      expect(updatedMist3.extraData?.audibleRating?.averageRating).to.equal(4.8)
+
+      const updatedMist2 = await Database.libraryItemModel.findByPk(bookIds.mist2.liId)
+      expect(updatedMist2.extraData?.audibleRating?.averageRating).to.equal(4.4)
+    } finally {
+      AudibleRatingProvider.fetchRatingsBatch = origBatch
+    }
+  })
 })

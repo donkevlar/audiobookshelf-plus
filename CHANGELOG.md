@@ -23,6 +23,16 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.14] — 2026-12-07
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.14` (`donkevlar/audiobookshelf:2.38.0-epub3.14`)
+
+### Fixed
+- **Sync Audible Ratings Batch Job:** Fixed `POST /api/libraries/:id/audible-ratings/sync` reporting `0 updated` because `LibraryItem`'s `afterFind` hook moves `item.book` to `item.media` (and requires `mediaType` in the selected attributes) before deleting `item.book`. Wrapped batch saves in a single SQLite transaction for fast bulk updates and increased the client sync request timeout for large libraries.
+
+---
+
 ## [v2.38.0+epub3.13] — 2026-12-07
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

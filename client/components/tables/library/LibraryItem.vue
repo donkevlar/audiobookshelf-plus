@@ -134,9 +134,10 @@ export default {
     syncAudibleRatings() {
       this.$toast.info(`Syncing Audible ratings for "${this.library.name}"...`)
       this.$axios
-        .$post(`/api/libraries/${this.library.id}/audible-ratings/sync`)
+        .$post(`/api/libraries/${this.library.id}/audible-ratings/sync`, {}, { timeout: 600000 })
         .then((res) => {
-          this.$toast.success(`Audible ratings synced: ${res.updated} updated, ${res.skipped} up to date`)
+          const notFoundPart = res.notFound ? `, ${res.notFound} not found` : ''
+          this.$toast.success(`Audible ratings synced: ${res.updated} updated, ${res.skipped} up to date${notFoundPart}`)
         })
         .catch((error) => {
           console.error('Failed to sync Audible ratings', error)

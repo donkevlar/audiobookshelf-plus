@@ -6,6 +6,19 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.14',
+    version: '2.38.0+epub3.14',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-07T16:06:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Fixed
+- **Sync Audible Ratings:** Fixed the library-wide **Sync Audible Ratings** job skipping all books (0 updated) due to Sequelize's \`afterFind\` hook relocating \`item.book\` to \`item.media\`, and wrapped batch saves in a single SQLite transaction.`
+  },
+  {
     name: 'v2.38.0+epub3.13',
     version: '2.38.0+epub3.13',
     isFork: true,

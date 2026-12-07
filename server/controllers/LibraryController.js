@@ -1834,7 +1834,7 @@ class LibraryController {
         libraryId: req.library.id,
         mediaType: 'book'
       },
-      attributes: ['id', 'mediaId', 'extraData'],
+      attributes: ['id', 'mediaId', 'mediaType', 'extraData'],
       include: {
         model: Database.bookModel,
         attributes: ['id', 'asin'],
@@ -1850,7 +1850,8 @@ class LibraryController {
     const targets = []
     let skipped = 0
     for (const item of items) {
-      const asin = AudibleRatingProvider.normalizeAsin(item.book?.asin)
+      // LibraryItem's afterFind hook moves item.book -> item.media and deletes item.book
+      const asin = AudibleRatingProvider.normalizeAsin(item.media?.asin || item.book?.asin)
       if (!asin) {
         skipped++
         continue
@@ -1874,20 +1875,22 @@ class LibraryController {
 
     let updated = 0
     let notFound = 0
-    for (const { item, asin } of targets) {
-      const rating = ratingsByAsin.get(asin)
-      if (!rating) {
-        notFound++
-        continue
+    await Database.sequelize.transaction(async (transaction) => {
+      for (const { item, asin } of targets) {
+        const rating = ratingsByAsin.get(asin)
+        if (!rating) {
+          notFound++
+          continue
+        }
+        item.extraData = {
+          ...(item.extraData || {}),
+          audibleRating: rating
+        }
+        item.changed('extraData', true)
+        await item.save({ transaction })
+        updated++
       }
-      item.extraData = {
-        ...(item.extraData || {}),
-        audibleRating: rating
-      }
-      item.changed('extraData', true)
-      await item.save()
-      updated++
-    }
+    })
 
     Logger.info(`[LibraryController] Synced Audible ratings for library "${req.library.name}": ${updated} updated, ${skipped} skipped, ${notFound} not found`)
     return res.json({
