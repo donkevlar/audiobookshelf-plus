@@ -47,7 +47,17 @@
 
               <div v-if="isBook" class="flex flex-wrap items-center gap-2 mt-2 mb-1">
                 <widgets-audible-rating-badge :library-item="libraryItem" @open-reviews="openAudibleReviews" @rating-loaded="onAudibleRatingUpdated" />
-                <widgets-personal-rating-stars :library-item-id="libraryItemId" />
+                <div
+                  v-if="serverRating && serverRating.numRatings > 0"
+                  class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-sm"
+                  :title="`Server rating: ${Number(serverRating.averageRating).toFixed(1)} / 5 (${serverRating.numRatings} ${serverRating.numRatings === 1 ? 'rating' : 'ratings'})`"
+                >
+                  <span class="text-xs text-white/60">Server</span>
+                  <span class="material-symbols fill text-sky-400 text-base leading-none">star</span>
+                  <span class="font-semibold text-white">{{ Number(serverRating.averageRating).toFixed(1) }}</span>
+                  <span class="text-xs text-white/50">({{ serverRating.numRatings }})</span>
+                </div>
+                <widgets-personal-rating-stars :library-item-id="libraryItemId" @server-rating-updated="onServerRatingUpdated" />
               </div>
 
               <content-library-item-details :library-item="libraryItem" />
@@ -227,6 +237,10 @@ export default {
     },
     audibleRating() {
       return this.audibleRatingOverride || this.libraryItem?.audibleRating || null
+    },
+    serverRating() {
+      const sr = this.libraryItem?.serverRating
+      return sr && sr.numRatings > 0 && Number(sr.averageRating) > 0 ? sr : null
     },
     userIsAdminOrUp() {
       return this.$store.getters['user/getIsAdminOrUp']
@@ -769,6 +783,11 @@ export default {
       this.audibleRatingOverride = rating
       if (this.libraryItem) {
         this.$set(this.libraryItem, 'audibleRating', rating)
+      }
+    },
+    onServerRatingUpdated(serverRating) {
+      if (this.libraryItem) {
+        this.$set(this.libraryItem, 'serverRating', serverRating || null)
       }
     },
     deleteLibraryItem() {

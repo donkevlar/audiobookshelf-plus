@@ -23,6 +23,17 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.15] — 2026-12-07
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.15` (`donkevlar/audiobookshelf:2.38.0-epub3.15`)
+
+### Added
+- **Server Average Rating:** Automatically calculates each book's average rating across all users on the server (`libraryItem.extraData.serverRating`, zero schema migrations) whenever any user sets or clears a personal rating, and broadcasts updates in real time via Socket.IO.
+- **Conditional Display & Filtering:** Displays the **Server Rating** pill (`★ avg (count)`) on book detail pages and a compact sky-blue star badge on bookshelf cards (Web & Android Plus) **only when at least one user has rated the book**. Also adds **Server Rating** to library filter and sort menus.
+
+---
+
 ## [v2.38.0+epub3.14] — 2026-12-07
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

@@ -295,6 +295,8 @@ module.exports = {
       return [[Sequelize.literal(`mediaProgresses.finishedAt ${dir} NULLS LAST`)]]
     } else if (sortBy === 'audibleRating') {
       return [[Sequelize.literal(`CAST(CASE WHEN COALESCE(json_valid(libraryItem.extraData), 0) = 1 THEN json_extract(libraryItem.extraData, '$.audibleRating.averageRating') ELSE NULL END AS REAL) ${dir} NULLS LAST`)]]
+    } else if (sortBy === 'serverRating') {
+      return [[Sequelize.literal(`CAST(CASE WHEN COALESCE(json_valid(libraryItem.extraData), 0) = 1 THEN json_extract(libraryItem.extraData, '$.serverRating.averageRating') ELSE NULL END AS REAL) ${dir} NULLS LAST`)]]
     } else if (sortBy === 'random') {
       return [Database.sequelize.random()]
     }
@@ -603,6 +605,23 @@ module.exports = {
         if (!isNaN(minRating) && minRating > 0) {
           libraryItemWhere[Sequelize.Op.and] = [
             Sequelize.literal(`(COALESCE(json_valid(libraryItem.extraData), 0) = 1 AND CAST(json_extract(libraryItem.extraData, '$.audibleRating.averageRating') AS REAL) >= ${minRating})`)
+          ]
+        }
+      }
+    } else if (filterGroup === 'serverRating') {
+      if (filterValue === 'unrated') {
+        libraryItemWhere[Sequelize.Op.and] = [
+          Sequelize.literal(`(libraryItem.extraData IS NULL OR COALESCE(json_valid(libraryItem.extraData), 0) = 0 OR json_extract(libraryItem.extraData, '$.serverRating.averageRating') IS NULL)`)
+        ]
+      } else if (filterValue === 'rated') {
+        libraryItemWhere[Sequelize.Op.and] = [
+          Sequelize.literal(`(COALESCE(json_valid(libraryItem.extraData), 0) = 1 AND json_extract(libraryItem.extraData, '$.serverRating.averageRating') IS NOT NULL)`)
+        ]
+      } else {
+        const minRating = parseFloat(filterValue)
+        if (!isNaN(minRating) && minRating > 0) {
+          libraryItemWhere[Sequelize.Op.and] = [
+            Sequelize.literal(`(COALESCE(json_valid(libraryItem.extraData), 0) = 1 AND CAST(json_extract(libraryItem.extraData, '$.serverRating.averageRating') AS REAL) >= ${minRating})`)
           ]
         }
       }

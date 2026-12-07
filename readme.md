@@ -34,9 +34,10 @@
   - Keyless Audible catalog rating lookups keyed by ASIN (7-day SQLite cache, zero schema migrations) with amber star badges on library cards and full star distribution, Performance/Story sub-ratings, and top helpful customer reviews on book pages
   - Batch **Sync Audible Ratings** job in **Settings → Libraries** (50 ASINs per request) plus automatic background refresh on book match
   - Server-wide **Show Audible Ratings** toggle in **Settings → General** and per-device toggle in the Android Plus app
-- **Personal 5-Star Ratings & Rating Filters**
+- **Personal 5-Star Ratings, Server Average Rating & Rating Filters**
   - Per-user 1–5 star rating picker on book detail pages (synced across Web & Android Plus via Socket.IO) with emerald star badges on bookshelf cards
-  - Filter any book library by **My Rating** (`5★` down to `1★`, `4+★`, `3+★`, `Rated`, `Unrated`) or **Audible Rating** (`4.5+★`, `4+★`, `3.5+★`, `3+★`, `Unrated`), and sort libraries by **Audible Rating**
+  - **Server Rating** automatically averages ratings across all users on the server (shown as a sky-blue star badge & pill only on books that have been rated)
+  - Filter any book library by **My Rating**, **Server Rating**, or **Audible Rating**, and sort libraries by **Audible Rating** or **Server Rating**
 - **Native Rich Discord & Webhook Notification Engine**
   - Send Bookshelf Traveler–style **Discord Embed Cards** (with cover art, clickable item links, custom accent colors, metadata fields, and a live card preview in Settings) and **Generic JSON Webhooks** directly from the server — no external bot or Apprise server required
   - Real-time audiobook events: `onBookAdded`, `onBookFinished`, and `onBookStarted` (with per-library filtering and deduplication), alongside podcast & backup events and optional Apprise support

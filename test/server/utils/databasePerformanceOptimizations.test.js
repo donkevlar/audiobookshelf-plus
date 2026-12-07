@@ -518,4 +518,50 @@ describe('Database Performance Optimizations', function () {
       AudibleRatingProvider.fetchRatingsBatch = origBatch
     }
   })
+
+  it('calculates, filters, sorts, and clears serverRating across all users', async function () {
+    const li = await Database.libraryItemModel.getExpandedById(bookIds.hailmary.liId)
+    expect(li.toOldJSONMinified().serverRating).to.be.null
+
+    // Two users rate the same book: 5 and 3 -> average 4.0 across 2 users
+    await rootUser.setBookRating(bookIds.hailmary.liId, 5)
+    await restrictedUser.setBookRating(bookIds.hailmary.liId, 3)
+
+    const avg = await Database.libraryItemModel.recalculateServerRating(li)
+    expect(avg).to.deep.equal({ averageRating: 4, numRatings: 2 })
+    expect(li.toOldJSONMinified().serverRating).to.deep.equal({ averageRating: 4, numRatings: 2 })
+
+    // Filter by serverRating >= 4
+    const highServer = await Database.libraryItemModel.getByFilterAndSort(library, rootUser, {
+      filterBy: `serverRating.${Buffer.from('4').toString('base64')}`,
+      sortBy: 'media.metadata.title',
+      sortDesc: false,
+      limit: 20,
+      offset: 0,
+      collapseseries: false,
+      include: [],
+      mediaType: 'book'
+    })
+    expect(highServer.count).to.equal(1)
+    expect(highServer.libraryItems[0].id).to.equal(bookIds.hailmary.liId)
+
+    // Sort by serverRating DESC puts hailmary first
+    const sortedServer = await Database.libraryItemModel.getByFilterAndSort(library, rootUser, {
+      sortBy: 'serverRating',
+      sortDesc: true,
+      limit: 10,
+      offset: 0,
+      collapseseries: false,
+      include: [],
+      mediaType: 'book'
+    })
+    expect(sortedServer.libraryItems[0].id).to.equal(bookIds.hailmary.liId)
+
+    // Clearing all user ratings removes serverRating completely
+    await rootUser.setBookRating(bookIds.hailmary.liId, null)
+    await restrictedUser.setBookRating(bookIds.hailmary.liId, null)
+    const cleared = await Database.libraryItemModel.recalculateServerRating(li)
+    expect(cleared).to.be.null
+    expect(li.toOldJSONMinified().serverRating).to.be.null
+  })
 })

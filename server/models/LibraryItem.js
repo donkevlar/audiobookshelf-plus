@@ -1182,6 +1182,7 @@ class LibraryItem extends Model {
       libraryFiles: this.getLibraryFilesJson(),
       hasEpub3: this.hasEpub3,
       audibleRating: this.extraData?.audibleRating || null,
+      serverRating: this.extraData?.serverRating || null,
       isEpub3Standalone: !!this.extraData?.isEpub3Standalone,
       epub3File: this.extraData?.epub3File ? structuredClone(this.extraData.epub3File) : null,
       epub3SyncConfig: this.extraData?.epub3SyncConfig ? structuredClone(this.extraData.epub3SyncConfig) : null
@@ -1219,8 +1220,50 @@ class LibraryItem extends Model {
       numFiles: this.libraryFiles ? this.libraryFiles.length : Number(this.getDataValue('numFilesCount')) || 0,
       size: this.size,
       hasEpub3: this.hasEpub3,
-      audibleRating: this.extraData?.audibleRating || null
+      audibleRating: this.extraData?.audibleRating || null,
+      serverRating: this.extraData?.serverRating || null
     }
+  }
+
+  /**
+   * Recompute the average server rating for a library item from all users' personal ratings
+   * and persist it in libraryItem.extraData.serverRating (or remove it when no ratings exist).
+   *
+   * @param {LibraryItem} libraryItem
+   * @returns {Promise<{ averageRating: number, numRatings: number }|null>}
+   */
+  static async recalculateServerRating(libraryItem) {
+    if (!libraryItem?.id) return null
+    const users = await this.sequelize.models.user.findAll({
+      attributes: ['id', 'extraData']
+    })
+
+    let sum = 0
+    let count = 0
+    for (const u of users) {
+      const val = Number(u.extraData?.bookRatings?.[libraryItem.id])
+      if (Number.isInteger(val) && val >= 1 && val <= 5) {
+        sum += val
+        count++
+      }
+    }
+
+    const nextExtra = { ...(libraryItem.extraData || {}) }
+    let serverRating = null
+    if (count > 0) {
+      serverRating = {
+        averageRating: Math.round((sum / count) * 100) / 100,
+        numRatings: count
+      }
+      nextExtra.serverRating = serverRating
+    } else {
+      delete nextExtra.serverRating
+    }
+
+    libraryItem.extraData = nextExtra
+    libraryItem.changed('extraData', true)
+    await libraryItem.save()
+    return serverRating
   }
 
   /**

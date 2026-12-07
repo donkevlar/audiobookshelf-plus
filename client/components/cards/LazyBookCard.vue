@@ -104,10 +104,16 @@
           <span class="text-white font-semibold leading-none" :style="{ fontSize: 0.72 + 'em' }">{{ audibleRatingAverage }}</span>
         </div>
 
-        <!-- Personal Rating Badge -->
-        <div cy-id="personalRating" v-if="personalRating && !booksInSeries && !isPodcast && !isHovering && !isSelectionMode && !processing" class="absolute rounded-md bg-black/80 backdrop-blur-xs box-shadow-md z-10 flex items-center gap-0.5 pointer-events-none" :style="{ bottom: 0.45 + 'em', left: 0.375 + 'em', padding: `0.1em 0.35em` }">
-          <span class="material-symbols fill text-emerald-400 leading-none" :style="{ fontSize: 0.78 + 'em' }">star</span>
-          <span class="text-white font-semibold leading-none" :style="{ fontSize: 0.72 + 'em' }">{{ personalRating }}</span>
+        <!-- Personal & Server Rating Badges -->
+        <div v-if="(personalRating || serverRatingAverage) && !booksInSeries && !isPodcast && !isHovering && !isSelectionMode && !processing" class="absolute z-10 flex items-center gap-1 pointer-events-none" :style="{ bottom: 0.45 + 'em', left: 0.375 + 'em' }">
+          <div cy-id="personalRating" v-if="personalRating" class="rounded-md bg-black/80 backdrop-blur-xs box-shadow-md flex items-center gap-0.5" :style="{ padding: `0.1em 0.35em` }">
+            <span class="material-symbols fill text-emerald-400 leading-none" :style="{ fontSize: 0.78 + 'em' }">star</span>
+            <span class="text-white font-semibold leading-none" :style="{ fontSize: 0.72 + 'em' }">{{ personalRating }}</span>
+          </div>
+          <div cy-id="serverRating" v-if="serverRatingAverage" class="rounded-md bg-black/80 backdrop-blur-xs box-shadow-md flex items-center gap-0.5" :style="{ padding: `0.1em 0.35em` }">
+            <span class="material-symbols fill text-sky-400 leading-none" :style="{ fontSize: 0.78 + 'em' }">star</span>
+            <span class="text-white font-semibold leading-none" :style="{ fontSize: 0.72 + 'em' }">{{ serverRatingAverage }}</span>
+          </div>
         </div>
 
         <!-- Podcast Episode # -->
@@ -276,6 +282,11 @@ export default {
       const ratings = this.store.state.user?.user?.bookRatings || {}
       const val = Number(ratings[this.libraryItemId])
       return Number.isInteger(val) && val >= 1 && val <= 5 ? val : null
+    },
+    serverRatingAverage() {
+      const sr = this._libraryItem?.serverRating
+      if (!sr || !sr.numRatings || !(Number(sr.averageRating) > 0)) return null
+      return Number(sr.averageRating).toFixed(1)
     },
     numTracks() {
       if (this.media.tracks) return this.media.tracks.length

@@ -772,12 +772,15 @@ class MeController {
     }
 
     const savedRating = await req.user.setBookRating(libraryItem.id, normalizedRating)
+    const serverRating = await Database.libraryItemModel.recalculateServerRating(libraryItem)
     const userJson = req.user.toOldJSONForBrowser()
     SocketAuthority.clientEmitter(req.user.id, 'user_updated', userJson)
+    SocketAuthority.libraryItemEmitter('item_updated', libraryItem)
     res.json({
       libraryItemId: libraryItem.id,
       rating: savedRating,
-      bookRatings: userJson.bookRatings
+      bookRatings: userJson.bookRatings,
+      serverRating
     })
   }
 }

@@ -65,7 +65,10 @@ export default {
       this.$store.commit('user/setBookRating', { libraryItemId: this.libraryItemId, rating: nextRating })
       this.saving = true
       try {
-        await this.$axios.$patch(`/api/me/item/${this.libraryItemId}/rating`, { rating: nextRating })
+        const res = await this.$axios.$patch(`/api/me/item/${this.libraryItemId}/rating`, { rating: nextRating })
+        if (res && Object.prototype.hasOwnProperty.call(res, 'serverRating')) {
+          this.$emit('server-rating-updated', res.serverRating)
+        }
       } catch (err) {
         console.error('[PersonalRatingStars] Failed to save rating', err)
         this.$store.commit('user/setBookRating', { libraryItemId: this.libraryItemId, rating: previousRating })
