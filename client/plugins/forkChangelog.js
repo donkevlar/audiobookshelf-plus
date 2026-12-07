@@ -6,6 +6,19 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.12',
+    version: '2.38.0+epub3.12',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-07T15:35:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Added
+- **Audible Ratings & Reviews:** Displays Audible star ratings on book detail pages and bookshelf cards (fetched by ASIN), a Reviews modal with 1–5 star distribution bars, Performance/Story scores, and top helpful reviews, an admin **Sync Audible Ratings** batch action per library, and a **Show Audible Ratings** toggle in Settings.`
+  },
+  {
     name: 'v2.38.0+epub3.11',
     version: '2.38.0+epub3.11',
     isFork: true,

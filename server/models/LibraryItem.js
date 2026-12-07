@@ -1181,6 +1181,7 @@ class LibraryItem extends Model {
       // LibraryFile JSON includes a fileType property that may not be saved in libraryFiles column in the database
       libraryFiles: this.getLibraryFilesJson(),
       hasEpub3: this.hasEpub3,
+      audibleRating: this.extraData?.audibleRating || null,
       isEpub3Standalone: !!this.extraData?.isEpub3Standalone,
       epub3File: this.extraData?.epub3File ? structuredClone(this.extraData.epub3File) : null,
       epub3SyncConfig: this.extraData?.epub3SyncConfig ? structuredClone(this.extraData.epub3SyncConfig) : null
@@ -1217,7 +1218,8 @@ class LibraryItem extends Model {
       media: this.media.toOldJSONMinified(),
       numFiles: this.libraryFiles ? this.libraryFiles.length : Number(this.getDataValue('numFilesCount')) || 0,
       size: this.size,
-      hasEpub3: this.hasEpub3
+      hasEpub3: this.hasEpub3,
+      audibleRating: this.extraData?.audibleRating || null
     }
   }
 

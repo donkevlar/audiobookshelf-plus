@@ -98,6 +98,12 @@
           <p :style="{ fontSize: 0.8 + 'em' }">#{{ seriesSequence }}</p>
         </div>
 
+        <!-- Audible Rating Badge -->
+        <div cy-id="audibleRating" v-if="audibleRatingAverage && !booksInSeries && !isPodcast && !isHovering && !isSelectionMode && !processing" class="absolute rounded-md bg-black/80 backdrop-blur-xs box-shadow-md z-10 flex items-center gap-0.5 pointer-events-none" :style="{ bottom: 0.45 + 'em', right: 0.375 + 'em', padding: `0.1em 0.35em` }">
+          <span class="material-symbols fill text-amber-400 leading-none" :style="{ fontSize: 0.78 + 'em' }">star</span>
+          <span class="text-white font-semibold leading-none" :style="{ fontSize: 0.72 + 'em' }">{{ audibleRatingAverage }}</span>
+        </div>
+
         <!-- Podcast Episode # -->
         <div cy-id="podcastEpisodeNumber" v-if="recentEpisodeNumber !== null && !isHovering && !isSelectionMode && !processing" class="absolute rounded-lg bg-black/90 box-shadow-md z-10" :style="{ top: 0.375 + 'em', right: 0.375 + 'em', padding: `${0.1}em ${0.25}em` }">
           <p :style="{ fontSize: 0.8 + 'em' }">
@@ -251,6 +257,14 @@ export default {
     },
     ebookFormat() {
       return this.media.ebookFormat
+    },
+    showAudibleRatings() {
+      return this.store.getters['getServerSetting']('showAudibleRatings') !== false
+    },
+    audibleRatingAverage() {
+      if (!this.showAudibleRatings) return null
+      const avg = this._libraryItem?.audibleRating?.averageRating
+      return avg && Number(avg) > 0 ? Number(avg).toFixed(1) : null
     },
     numTracks() {
       if (this.media.tracks) return this.media.tracks.length

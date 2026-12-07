@@ -23,6 +23,20 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.12] — 2026-12-07
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.12` (`donkevlar/audiobookshelf:2.38.0-epub3.12`)
+
+### Added
+- **Audible Ratings & Customer Reviews**:
+  - Added keyless Audible catalog rating provider (`AudibleRatingProvider`) keying by ASIN with 7-day caching in `libraryItem.extraData.audibleRating` (zero schema changes), request throttling, and 50-ASIN batch support.
+  - Added `GET /api/items/:id/audible-rating`, `GET /api/items/:id/audible-reviews`, and admin `POST /api/libraries/:id/audible-ratings/sync` endpoints, plus automatic rating refresh on book match.
+  - Added Audible star rating pill and full Reviews modal (1–5 star distribution bars, Performance/Story sub-ratings, Audible link, and top helpful customer reviews) on book detail pages, subtle `★` rating badge on bookshelf cards, and an admin **Sync Audible Ratings** action in Library settings.
+  - Added **Show Audible Ratings** toggle in Server Settings (`showAudibleRatings`) to hide or show ratings globally.
+
+---
+
 ## [v2.38.0+epub3.11] — 2026-12-06
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

@@ -82,6 +82,11 @@ export default {
           action: 'match-books',
           value: 'match-books'
         })
+        items.push({
+          text: 'Sync Audible Ratings',
+          action: 'sync-audible-ratings',
+          value: 'sync-audible-ratings'
+        })
       }
       items.push({
         text: this.$strings.ButtonDelete,
@@ -105,6 +110,8 @@ export default {
         this.scan(true)
       } else if (action === 'match-books') {
         this.matchAll()
+      } else if (action === 'sync-audible-ratings') {
+        this.syncAudibleRatings()
       } else if (action === 'delete') {
         this.deleteClick()
       }
@@ -120,8 +127,21 @@ export default {
         })
         .catch((error) => {
           console.error('Failed', error)
-          var errorMsg = err.response ? err.response.data : ''
+          var errorMsg = error.response ? error.response.data : ''
           this.$toast.error(errorMsg || 'Match all failed')
+        })
+    },
+    syncAudibleRatings() {
+      this.$toast.info(`Syncing Audible ratings for "${this.library.name}"...`)
+      this.$axios
+        .$post(`/api/libraries/${this.library.id}/audible-ratings/sync`)
+        .then((res) => {
+          this.$toast.success(`Audible ratings synced: ${res.updated} updated, ${res.skipped} up to date`)
+        })
+        .catch((error) => {
+          console.error('Failed to sync Audible ratings', error)
+          const errorMsg = error.response ? error.response.data : ''
+          this.$toast.error(errorMsg || 'Failed to sync Audible ratings')
         })
     },
     editClick() {

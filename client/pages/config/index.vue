@@ -130,6 +130,16 @@
             </ui-tooltip>
           </div>
 
+          <div class="flex items-center py-2">
+            <ui-toggle-switch labeledBy="settings-show-audible-ratings" v-model="newServerSettings.showAudibleRatings" :disabled="updatingServerSettings" @input="(val) => updateSettingsKey('showAudibleRatings', val)" />
+            <ui-tooltip text="Show Audible star ratings on book cards and detail pages (fetched by ASIN). Turn off to hide ratings everywhere.">
+              <p class="pl-4">
+                <span id="settings-show-audible-ratings">Show Audible Ratings</span>
+                <span class="material-symbols icon-text">info</span>
+              </p>
+            </ui-tooltip>
+          </div>
+
           <div class="grow py-2">
             <ui-dropdown :label="$strings.LabelSettingsDateFormat" v-model="newServerSettings.dateFormat" :items="dateFormats" small class="max-w-72" @input="(val) => updateSettingsKey('dateFormat', val)" />
             <p class="text-xs ml-1 text-white/60">{{ $strings.LabelExample }}: {{ dateExample }}</p>

@@ -32,7 +32,8 @@ const PATCHABLE_SETTINGS_KEYS = new Set([
   'brandingColorScheme',
   'brandingCustomColors',
   'brandingAllowUserColorOverride',
-  'allowUserHomeShelves'
+  'allowUserHomeShelves',
+  'showAudibleRatings'
 ])
 
 const VALID_BRANDING_SCHEMES = new Set([
@@ -218,6 +219,7 @@ class ServerSettings {
     this.brandingLogoUrl = null
     this.brandingColorScheme = 'default'
     this.brandingCustomColors = null
+    this.showAudibleRatings = true
 
     // Auth settings
     this.authLoginCustomMessage = null
@@ -292,6 +294,7 @@ class ServerSettings {
     this.brandingColorScheme = VALID_BRANDING_SCHEMES.has(settings.brandingColorScheme) ? settings.brandingColorScheme : 'default'
     this.brandingAllowUserColorOverride = settings.brandingAllowUserColorOverride !== false
     this.allowUserHomeShelves = settings.allowUserHomeShelves !== false
+    this.showAudibleRatings = settings.showAudibleRatings !== false
     if (settings.brandingCustomColors && typeof settings.brandingCustomColors === 'object' && !Array.isArray(settings.brandingCustomColors)) {
       const normalized = {}
       for (const key of BRANDING_COLOR_KEYS) {
@@ -423,6 +426,7 @@ class ServerSettings {
       brandingCustomColors: this.brandingCustomColors,
       brandingAllowUserColorOverride: this.brandingAllowUserColorOverride,
       allowUserHomeShelves: this.allowUserHomeShelves,
+      showAudibleRatings: this.showAudibleRatings,
       authLoginCustomMessage: this.authLoginCustomMessage,
       authActiveAuthMethods: this.authActiveAuthMethods,
       authOpenIDIssuerURL: this.authOpenIDIssuerURL,

@@ -27,6 +27,7 @@ const libraryFilters = require('../utils/queries/libraryFilters')
 const libraryItemsPodcastFilters = require('../utils/queries/libraryItemsPodcastFilters')
 const authorFilters = require('../utils/queries/authorFilters')
 const zipHelpers = require('../utils/zipHelpers')
+const AudibleRatingProvider = require('../providers/AudibleRatingProvider')
 
 /**
  * @typedef RequestUserObject
@@ -1806,6 +1807,95 @@ class LibraryController {
       Logger.error(`[LibraryController] Failed to scan EPUB3 folders for library "${req.library.name}"`, error)
       res.status(500).send('Failed to scan EPUB3 folders')
     }
+  }
+
+  /**
+   * POST: /api/libraries/:id/audible-ratings/sync
+   * Batch-sync Audible ratings for all books with ASINs in this library (50 ASINs per request).
+   * Optional query: ?force=1 to re-fetch even fresh cached ratings.
+   *
+   * @param {LibraryControllerRequest} req
+   * @param {Response} res
+   */
+  async syncAudibleRatings(req, res) {
+    if (!req.user.isAdminOrUp) {
+      Logger.error(`[LibraryController] Non-admin user "${req.user.username}" attempted to sync Audible ratings`)
+      return res.sendStatus(403)
+    }
+    if (!req.library.isBook) {
+      return res.status(400).send('Audible ratings are only supported on book libraries')
+    }
+
+    const force = req.query.force === '1' || req.query.force === 'true'
+    const region = AudibleRatingProvider.resolveRegionFromProvider(req.library.provider)
+
+    const items = await Database.libraryItemModel.findAll({
+      where: {
+        libraryId: req.library.id,
+        mediaType: 'book'
+      },
+      attributes: ['id', 'mediaId', 'extraData'],
+      include: {
+        model: Database.bookModel,
+        attributes: ['id', 'asin'],
+        required: true,
+        where: {
+          asin: {
+            [Sequelize.Op.and]: [{ [Sequelize.Op.ne]: null }, { [Sequelize.Op.ne]: '' }]
+          }
+        }
+      }
+    })
+
+    const targets = []
+    let skipped = 0
+    for (const item of items) {
+      const asin = AudibleRatingProvider.normalizeAsin(item.book?.asin)
+      if (!asin) {
+        skipped++
+        continue
+      }
+      const cached = item.extraData?.audibleRating
+      if (!force && cached && cached.asin === asin && AudibleRatingProvider.isCacheFresh(cached)) {
+        skipped++
+        continue
+      }
+      targets.push({ item, asin })
+    }
+
+    if (!targets.length) {
+      return res.json({ total: items.length, updated: 0, skipped, notFound: 0 })
+    }
+
+    const ratingsByAsin = await AudibleRatingProvider.fetchRatingsBatch(
+      targets.map((t) => t.asin),
+      region
+    )
+
+    let updated = 0
+    let notFound = 0
+    for (const { item, asin } of targets) {
+      const rating = ratingsByAsin.get(asin)
+      if (!rating) {
+        notFound++
+        continue
+      }
+      item.extraData = {
+        ...(item.extraData || {}),
+        audibleRating: rating
+      }
+      item.changed('extraData', true)
+      await item.save()
+      updated++
+    }
+
+    Logger.info(`[LibraryController] Synced Audible ratings for library "${req.library.name}": ${updated} updated, ${skipped} skipped, ${notFound} not found`)
+    return res.json({
+      total: items.length,
+      updated,
+      skipped,
+      notFound
+    })
   }
 
   /**

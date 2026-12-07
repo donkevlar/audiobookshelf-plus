@@ -98,6 +98,7 @@ class ApiRouter {
     this.router.get('/libraries/:id/download', LibraryController.middleware.bind(this), LibraryController.downloadMultiple.bind(this))
     this.router.get('/libraries/:id/epub3/files', LibraryController.middleware.bind(this), LibraryController.getEpub3Files.bind(this))
     this.router.post('/libraries/:id/epub3/scan', LibraryController.middleware.bind(this), LibraryController.scanEpub3Folders.bind(this))
+    this.router.post('/libraries/:id/audible-ratings/sync', LibraryController.middleware.bind(this), LibraryController.syncAudibleRatings.bind(this))
 
     //
     // Item Routes
@@ -135,6 +136,8 @@ class ApiRouter {
     this.router.post('/items/:id/epub3/link', LibraryItemController.middleware.bind(this), LibraryItemController.linkEpub3File.bind(this))
     this.router.patch('/items/:id/epub3/sync', LibraryItemController.middleware.bind(this), LibraryItemController.updateEpub3Sync.bind(this))
     this.router.delete('/items/:id/epub3/link', LibraryItemController.middleware.bind(this), LibraryItemController.unlinkEpub3File.bind(this))
+    this.router.get('/items/:id/audible-rating', LibraryItemController.middleware.bind(this), LibraryItemController.getAudibleRating.bind(this))
+    this.router.get('/items/:id/audible-reviews', LibraryItemController.middleware.bind(this), LibraryItemController.getAudibleReviews.bind(this))
 
     //
     // User Routes

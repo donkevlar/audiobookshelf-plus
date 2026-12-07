@@ -45,6 +45,8 @@
               </p>
               <p v-else class="mb-2 mt-0.5 text-gray-200 text-xl">by Unknown</p>
 
+              <widgets-audible-rating-badge v-if="isBook" :library-item="libraryItem" @open-reviews="openAudibleReviews" @rating-loaded="onAudibleRatingUpdated" />
+
               <content-library-item-details :library-item="libraryItem" />
             </div>
             <div class="hidden md:block grow" />
@@ -164,6 +166,7 @@
     <modals-podcast-episode-feed v-model="showPodcastEpisodeFeed" :library-item="libraryItem" :episodes="podcastFeedEpisodes" :download-queue="episodeDownloadsQueued" :episodes-downloading="episodesDownloading" />
     <modals-bookmarks-modal v-model="showBookmarksModal" :bookmarks="bookmarks" :playback-rate="1" :library-item-id="libraryItemId" hide-create @select="selectBookmark" />
     <modals-item-epub3-link-modal v-if="isBook" v-model="showEpub3LinkModal" :library-item="libraryItem" @updated="libraryItemUpdated" />
+    <modals-item-audible-reviews-modal v-if="isBook" v-model="showAudibleReviewsModal" :library-item="libraryItem" :rating="audibleRating" @rating-updated="onAudibleRatingUpdated" />
   </div>
 </template>
 
@@ -203,6 +206,8 @@ export default {
       episodeDownloadsQueued: [],
       showBookmarksModal: false,
       showEpub3LinkModal: false,
+      showAudibleReviewsModal: false,
+      audibleRatingOverride: null,
       isDescriptionClamped: false,
       showFullDescription: false
     }
@@ -216,6 +221,9 @@ export default {
     },
     dateFormat() {
       return this.$store.getters['getServerSetting']('dateFormat')
+    },
+    audibleRating() {
+      return this.audibleRatingOverride || this.libraryItem?.audibleRating || null
     },
     userIsAdminOrUp() {
       return this.$store.getters['user/getIsAdminOrUp']
@@ -748,6 +756,17 @@ export default {
     },
     downloadLibraryItem() {
       this.$downloadFile(this.downloadUrl)
+    },
+    openAudibleReviews(rating) {
+      if (rating) this.audibleRatingOverride = rating
+      this.showAudibleReviewsModal = true
+    },
+    onAudibleRatingUpdated(rating) {
+      if (!rating) return
+      this.audibleRatingOverride = rating
+      if (this.libraryItem) {
+        this.$set(this.libraryItem, 'audibleRating', rating)
+      }
     },
     deleteLibraryItem() {
       const payload = {

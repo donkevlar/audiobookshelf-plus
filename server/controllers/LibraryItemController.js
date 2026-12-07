@@ -23,6 +23,7 @@ const parseEpub3MediaOverlays = require('../utils/parsers/parseEpub3MediaOverlay
 const RssFeedManager = require('../managers/RssFeedManager')
 const CacheManager = require('../managers/CacheManager')
 const CoverManager = require('../managers/CoverManager')
+const AudibleRatingProvider = require('../providers/AudibleRatingProvider')
 const ShareManager = require('../managers/ShareManager')
 
 /**
@@ -547,6 +548,28 @@ class LibraryItemController {
 
     const matchResult = await Scanner.quickMatchLibraryItem(this, req.libraryItem, options)
     res.json(matchResult)
+
+    // Non-blocking background Audible rating refresh after matching a book with an ASIN
+    if (req.libraryItem.isBook && req.libraryItem.media?.asin) {
+      const asin = AudibleRatingProvider.normalizeAsin(req.libraryItem.media.asin)
+      const cached = req.libraryItem.extraData?.audibleRating
+      if (asin && (!cached || cached.asin !== asin || !AudibleRatingProvider.isCacheFresh(cached))) {
+        const region = AudibleRatingProvider.resolveRegionFromProvider(options.provider)
+        AudibleRatingProvider.fetchRating(asin, region)
+          .then(async (rating) => {
+            if (!rating) return
+            const freshItem = await Database.libraryItemModel.getExpandedById(req.libraryItem.id)
+            if (!freshItem) return
+            freshItem.extraData = { ...(freshItem.extraData || {}), audibleRating: rating }
+            freshItem.changed('extraData', true)
+            await freshItem.save()
+            SocketAuthority.libraryItemEmitter('item_updated', freshItem)
+          })
+          .catch((err) => {
+            Logger.debug(`[LibraryItemController] Background Audible rating fetch failed for "${req.libraryItem.id}": ${err.message}`)
+          })
+      }
+    }
   }
 
   /**
@@ -1554,6 +1577,75 @@ class LibraryItemController {
       Logger.error(`[LibraryItemController] Failed to unlink EPUB3 file from item "${req.libraryItem.id}"`, error)
       res.status(400).send(error.message || 'Failed to unlink EPUB3 file')
     }
+  }
+
+  /**
+   * GET: /api/items/:id/audible-rating
+   * Returns cached Audible rating for a book, or lazily fetches and caches it by ASIN.
+   * Optional query: ?refresh=1
+   *
+   * @param {LibraryItemControllerRequest} req
+   * @param {Response} res
+   */
+  async getAudibleRating(req, res) {
+    if (!req.libraryItem.isBook) {
+      return res.json({ rating: null, cached: false })
+    }
+    const asin = AudibleRatingProvider.normalizeAsin(req.libraryItem.media?.asin)
+    if (!asin) {
+      return res.json({ rating: null, cached: false })
+    }
+
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true'
+    const cached = req.libraryItem.extraData?.audibleRating || null
+    if (!forceRefresh && cached && cached.asin === asin && AudibleRatingProvider.isCacheFresh(cached)) {
+      return res.json({ rating: cached, cached: true })
+    }
+
+    const library = await Database.libraryModel.findByPk(req.libraryItem.libraryId, { attributes: ['id', 'provider'] })
+    const region = AudibleRatingProvider.resolveRegionFromProvider(library?.provider)
+    const rating = await AudibleRatingProvider.fetchRating(asin, region)
+
+    if (rating) {
+      req.libraryItem.extraData = {
+        ...(req.libraryItem.extraData || {}),
+        audibleRating: rating
+      }
+      req.libraryItem.changed('extraData', true)
+      await req.libraryItem.save()
+      SocketAuthority.libraryItemEmitter('item_updated', req.libraryItem)
+      return res.json({ rating, cached: false })
+    }
+
+    // If Audible returned nothing (e.g. transient error), preserve an existing rating for the same ASIN
+    if (cached && cached.asin === asin) {
+      return res.json({ rating: cached, cached: true })
+    }
+    return res.json({ rating: null, cached: false })
+  }
+
+  /**
+   * GET: /api/items/:id/audible-reviews
+   * Fetches top helpful Audible customer reviews on demand for a book with an ASIN.
+   * Optional query: ?limit=10
+   *
+   * @param {LibraryItemControllerRequest} req
+   * @param {Response} res
+   */
+  async getAudibleReviews(req, res) {
+    if (!req.libraryItem.isBook) {
+      return res.json({ reviews: [], asin: null, region: 'us' })
+    }
+    const asin = AudibleRatingProvider.normalizeAsin(req.libraryItem.media?.asin)
+    if (!asin) {
+      return res.json({ reviews: [], asin: null, region: 'us' })
+    }
+
+    const library = await Database.libraryModel.findByPk(req.libraryItem.libraryId, { attributes: ['id', 'provider'] })
+    const region = AudibleRatingProvider.resolveRegionFromProvider(library?.provider)
+    const limit = Math.max(1, Math.min(25, Number(req.query.limit) || 10))
+    const reviews = await AudibleRatingProvider.fetchReviews(asin, region, limit)
+    return res.json({ reviews, asin, region })
   }
 
   /**
