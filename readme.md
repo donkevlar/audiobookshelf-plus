@@ -16,7 +16,7 @@
 
 # Audiobookshelf Plus
 
-**Audiobookshelf Plus** is an enhanced, drop-in fork of [Audiobookshelf](https://github.com/advplyr/audiobookshelf) — a self-hosted audiobook and podcast server — built for power users who want **EPUB3 Read-Along**, **native Discord rich notification cards**, **custom branding & themes**, **customizable home shelves**, and **optimized audiobook streaming**, while remaining 100% compatible with existing Audiobookshelf libraries and both upstream and Plus Android apps.
+**Audiobookshelf Plus** is an enhanced, drop-in fork of [Audiobookshelf](https://github.com/advplyr/audiobookshelf) — a self-hosted audiobook and podcast server — built for power users who want **EPUB3 Read-Along**, **Audible & Personal 5-Star Ratings**, **native Discord rich notification cards**, **custom branding & themes**, **customizable home shelves**, and **optimized audiobook streaming & SQLite performance**, while remaining 100% compatible with existing Audiobookshelf libraries and both upstream and Plus Android apps.
 
 > [!NOTE]
 > **AI-Assisted Development Notice:** The additional features, UI enhancements, tests, and optimizations introduced in this **Audiobookshelf Plus** fork were developed with the assistance of AI coding tools and reviewed/tested by the maintainer. Core server and client architecture remains based on upstream [Audiobookshelf](https://github.com/advplyr/audiobookshelf).
@@ -30,6 +30,13 @@
   - Fast `?lite=1` audio-stripped EPUB streaming, HTTP 206 Range streaming for embedded audio, spoken-text highlighting, passage highlights, chapter picker, and speed presets
   - Per-user **EPUB3 Read-Along** permission (`epub3ReadAlong`) configurable by admins
   - Full respect for **Audiobooks Only** library mode (linked Read-Along without importing unmatched standalone EPUB3s)
+- **Audible Ratings & Customer Reviews**
+  - Keyless Audible catalog rating lookups keyed by ASIN (7-day SQLite cache, zero schema migrations) with amber star badges on library cards and full star distribution, Performance/Story sub-ratings, and top helpful customer reviews on book pages
+  - Batch **Sync Audible Ratings** job in **Settings → Libraries** (50 ASINs per request) plus automatic background refresh on book match
+  - Server-wide **Show Audible Ratings** toggle in **Settings → General** and per-device toggle in the Android Plus app
+- **Personal 5-Star Ratings & Rating Filters**
+  - Per-user 1–5 star rating picker on book detail pages (synced across Web & Android Plus via Socket.IO) with emerald star badges on bookshelf cards
+  - Filter any book library by **My Rating** (`5★` down to `1★`, `4+★`, `3+★`, `Rated`, `Unrated`) or **Audible Rating** (`4.5+★`, `4+★`, `3.5+★`, `3+★`, `Unrated`), and sort libraries by **Audible Rating**
 - **Native Rich Discord & Webhook Notification Engine**
   - Send Bookshelf Traveler–style **Discord Embed Cards** (with cover art, clickable item links, custom accent colors, metadata fields, and a live card preview in Settings) and **Generic JSON Webhooks** directly from the server — no external bot or Apprise server required
   - Real-time audiobook events: `onBookAdded`, `onBookFinished`, and `onBookStarted` (with per-library filtering and deduplication), alongside podcast & backup events and optional Apprise support
@@ -79,7 +86,7 @@ Measured against the same realistic **8,000-book library** (`165 MB` SQLite data
 
 ## 📱 Companion Android App
 
-Pair this server with the **[Audiobookshelf Plus Android App](https://github.com/donkevlar/audiobookshelf-plus-app)** for full EPUB3 Read-Along (streaming & offline), synced server branding & per-user themes, customizable Android Auto navigation tabs, and ExoPlayer audiobook streaming optimizations.
+Pair this server with the **[Audiobookshelf Plus Android App](https://github.com/donkevlar/audiobookshelf-plus-app)** for full EPUB3 Read-Along (streaming & offline), Audible & personal 5-star ratings with library filtering/sorting, synced server branding & per-user themes, customizable Android Auto navigation tabs, and ExoPlayer audiobook streaming optimizations.
 
 - **Repository:** [donkevlar/audiobookshelf-plus-app](https://github.com/donkevlar/audiobookshelf-plus-app)
 - **Direct APK Download:** [Latest Android Release (APK)](https://github.com/donkevlar/audiobookshelf-plus-app/releases/latest)
