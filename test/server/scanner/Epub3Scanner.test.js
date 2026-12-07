@@ -432,4 +432,52 @@ describe('Epub3Scanner & Separate EPUB3 Folder Configuration', () => {
       expect(err.message).to.include('Cannot link EPUB3:')
     }
   })
+
+  it('keeps "Read-along Books" filtered row disabled until a valid EPUB3 is added, then auto-enables once and respects manual disable', async () => {
+    const { getDefaultBookHomeShelves, READ_ALONG_SHELF_ID } = require('../../../server/utils/homeShelves')
+
+    // Default book home shelves include "Read-along Books" disabled by default
+    const defaults = getDefaultBookHomeShelves(false)
+    const defaultReadAlong = defaults.find((s) => s.id === READ_ALONG_SHELF_ID)
+    expect(defaultReadAlong).to.not.be.undefined
+    expect(defaultReadAlong.label).to.equal('Read-along Books')
+    expect(defaultReadAlong.kind).to.equal('filter')
+    expect(defaultReadAlong.enabled).to.be.false
+    expect(defaultReadAlong.filter.hasEpub3).to.be.true
+
+    // Scanning an invalid EPUB (no audio) must NOT auto-enable the row
+    const invalidPath = Path.join(epub3Dir, 'Invalid.epub')
+    await createSampleEpub3(invalidPath, { title: 'Dune', author: 'Frank Herbert', includeSmil: true, includeAudio: false })
+    await Epub3Scanner.scanEpub3Folders(library)
+    await library.reload()
+    expect(library.settings?.homeShelves || null).to.be.null
+
+    // Scanning a valid EPUB3 auto-enables "Read-along Books"
+    const validPath = Path.join(epub3Dir, 'Dune-valid.epub')
+    await createSampleEpub3(validPath, { title: 'Dune', author: 'Frank Herbert', isbn: '9780441172719' })
+    await Epub3Scanner.scanEpub3Folders(library)
+    await library.reload()
+
+    const enabledRow = (library.settings?.homeShelves || []).find((s) => s.id === READ_ALONG_SHELF_ID)
+    expect(enabledRow).to.not.be.undefined
+    expect(enabledRow.label).to.equal('Read-along Books')
+    expect(enabledRow.enabled).to.be.true
+    expect(enabledRow.filter.hasEpub3).to.be.true
+
+    // If an admin manually disables the row, subsequent EPUB3 additions must NOT force it back on
+    library.settings = {
+      ...library.settings,
+      homeShelves: library.settings.homeShelves.map((s) => (s.id === READ_ALONG_SHELF_ID ? { ...s, enabled: false } : s))
+    }
+    library.changed('settings', true)
+    await library.save()
+
+    const secondValidPath = Path.join(epub3Dir, 'ProjectHailMary.epub')
+    await createSampleEpub3(secondValidPath, { title: 'Project Hail Mary', author: 'Andy Weir' })
+    await Epub3Scanner.scanEpub3Folders(library)
+    await library.reload()
+
+    const stillDisabledRow = (library.settings?.homeShelves || []).find((s) => s.id === READ_ALONG_SHELF_ID)
+    expect(stillDisabledRow.enabled).to.be.false
+  })
 })

@@ -14,6 +14,7 @@ const { getTitleIgnorePrefix } = require('../utils/index')
 const { LogLevel, ScanResult } = require('../utils/constants')
 const LibraryFile = require('../objects/files/LibraryFile')
 const parseEpub3MediaOverlays = require('../utils/parsers/parseEpub3MediaOverlays')
+const { autoEnableReadAlongShelf } = require('../utils/homeShelves')
 
 /**
  * Normalize a string for fuzzy title/author matching (case-insensitive, diacritics & punctuation stripped).
@@ -611,6 +612,13 @@ class Epub3Scanner {
     if (addedItems.length) {
       SocketAuthority.libraryItemsEmitter('items_added', addedItems)
     }
+    if (stats.linked > 0 || stats.standaloneAdded > 0) {
+      const shelfEnabled = await autoEnableReadAlongShelf(library)
+      if (shelfEnabled) {
+        SocketAuthority.emitter('library_updated', library.toOldJSON())
+        log(LogLevel.INFO, `Auto-enabled "Read-along Books" home shelf for library "${library.name}"`)
+      }
+    }
 
     return stats
   }
@@ -1135,6 +1143,12 @@ class Epub3Scanner {
 
     const expanded = await Database.libraryItemModel.getExpandedById(libraryItem.id)
     SocketAuthority.libraryItemEmitter('item_updated', expanded)
+
+    const shelfEnabled = await autoEnableReadAlongShelf(library)
+    if (shelfEnabled) {
+      SocketAuthority.emitter('library_updated', library.toOldJSON())
+    }
+
     return { libraryItem: expanded, epub3File: epub3Obj }
   }
 

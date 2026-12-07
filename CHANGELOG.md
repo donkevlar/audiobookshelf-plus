@@ -23,6 +23,16 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.18] — 2026-12-07
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.18` (`donkevlar/audiobookshelf:2.38.0-epub3.18`)
+
+### Added
+- **Default "Read-along Books" Filtered Home Row:** Added a built-in default filtered shelf named **Read-along Books** (`hasEpub3: true`) to book libraries, disabled by default until the first valid EPUB3 Read-Along book is added or linked (via EPUB3 folder scan, manual link, or embedded EPUB3 book scan). Automatically enables once on first EPUB3 addition while respecting subsequent manual disabling in **Customize Home**.
+
+---
+
 ## [v2.38.0+epub3.17] — 2026-12-07
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

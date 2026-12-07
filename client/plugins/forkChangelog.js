@@ -6,6 +6,19 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.18',
+    version: '2.38.0+epub3.18',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-07T18:08:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Added
+- **Default "Read-along Books" Home Row:** Book libraries now include a **Read-along Books** filtered row (disabled by default) that automatically enables as soon as the first valid EPUB3 book is added or linked.`
+  },
+  {
     name: 'v2.38.0+epub3.17',
     version: '2.38.0+epub3.17',
     isFork: true,

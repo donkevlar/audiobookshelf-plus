@@ -6,6 +6,7 @@ const { getTitleIgnorePrefix, areEquivalent } = require('../utils/index')
 const parseNameString = require('../utils/parsers/parseNameString')
 const parseEbookMetadata = require('../utils/parsers/parseEbookMetadata')
 const parseEpub3MediaOverlays = require('../utils/parsers/parseEpub3MediaOverlays')
+const { autoEnableReadAlongShelf } = require('../utils/homeShelves')
 const globals = require('../utils/globals')
 const { readTextFile, filePathToPOSIX, getFileTimestampsWithIno } = require('../utils/fileUtils')
 const htmlSanitizer = require('../utils/htmlSanitizer')
@@ -227,6 +228,12 @@ class BookScanner {
           media.ebookFile.epub3Duration = nextDuration
           media.changed('ebookFile', true)
           hasMediaChanges = true
+        }
+        if (nextIsEpub3 && nextHasOverlays && nextHasEmbeddedAudio && existingLibraryItem.libraryId) {
+          const lib = await Database.libraryModel.findByPk(existingLibraryItem.libraryId)
+          if (lib && (await autoEnableReadAlongShelf(lib))) {
+            SocketAuthority.emitter('library_updated', lib.toOldJSON())
+          }
         }
       }
     }
@@ -526,6 +533,12 @@ class BookScanner {
           ebookLibraryFile.hasMediaOverlays = !!epub3OverlayInfo.hasMediaOverlays
           ebookLibraryFile.hasEmbeddedAudio = !!epub3OverlayInfo.hasEmbeddedAudio
           ebookLibraryFile.epub3Duration = epub3OverlayInfo.totalDuration || 0
+          if (ebookLibraryFile.isEpub3 && ebookLibraryFile.hasMediaOverlays && ebookLibraryFile.hasEmbeddedAudio && libraryItemData.libraryId) {
+            const lib = await Database.libraryModel.findByPk(libraryItemData.libraryId)
+            if (lib && (await autoEnableReadAlongShelf(lib))) {
+              SocketAuthority.emitter('library_updated', lib.toOldJSON())
+            }
+          }
         }
       }
     }

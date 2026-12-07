@@ -207,6 +207,103 @@ function normalizeAndValidateHomeShelves(rawHomeShelves, mediaType) {
   return { homeShelves: normalized, error: null }
 }
 
+const READ_ALONG_SHELF_ID = 'read-along-books'
+
+/**
+ * Create the default "Read-along Books" filtered home shelf (EPUB3 Read-Along Only).
+ *
+ * @param {boolean} [enabled=false]
+ * @returns {Object}
+ */
+function createReadAlongDefaultShelf(enabled = false) {
+  return {
+    id: READ_ALONG_SHELF_ID,
+    kind: 'filter',
+    enabled: !!enabled,
+    label: 'Read-along Books',
+    limit: 12,
+    filter: {
+      genres: [],
+      genresMatch: 'any',
+      tags: [],
+      tagsMatch: 'any',
+      authors: [],
+      authorsMatch: 'any',
+      narrators: [],
+      narratorsMatch: 'any',
+      series: [],
+      progress: null,
+      hasEbook: null,
+      hasEpub3: true,
+      explicit: null,
+      rulesMatch: 'all',
+      rules: []
+    },
+    sortBy: 'addedAt',
+    sortDesc: true
+  }
+}
+
+/**
+ * Build the default book library home shelves list including the "Read-along Books" filtered row.
+ *
+ * @param {boolean} [readAlongEnabled=false]
+ * @returns {Array<Object>}
+ */
+function getDefaultBookHomeShelves(readAlongEnabled = false) {
+  const shelves = BUILTIN_BOOK_SHELVES.map((b) => ({
+    id: b.id,
+    kind: 'builtin',
+    enabled: true,
+    label: null,
+    limit: null
+  }))
+  const recentlyAddedIdx = shelves.findIndex((s) => s.id === 'recently-added')
+  const insertIdx = recentlyAddedIdx >= 0 ? recentlyAddedIdx + 1 : shelves.length
+  shelves.splice(insertIdx, 0, createReadAlongDefaultShelf(readAlongEnabled))
+  return shelves
+}
+
+/**
+ * Automatically enable the "Read-along Books" filtered home shelf on a book library
+ * the first time a valid EPUB3 book is added/linked. Respects subsequent manual disables.
+ *
+ * @param {import('../models/Library')} library
+ * @returns {Promise<boolean>} true if library.settings was updated
+ */
+async function autoEnableReadAlongShelf(library) {
+  if (!library || !library.isBook) return false
+  const settings = library.settings || {}
+  if (settings.readAlongShelfAutoEnabled) return false
+
+  let nextShelves
+  if (!Array.isArray(settings.homeShelves) || !settings.homeShelves.length) {
+    nextShelves = getDefaultBookHomeShelves(true)
+  } else {
+    nextShelves = settings.homeShelves.map((s) => ({ ...s }))
+    const existingIdx = nextShelves.findIndex((s) => s && s.id === READ_ALONG_SHELF_ID)
+    if (existingIdx >= 0) {
+      nextShelves[existingIdx] = {
+        ...nextShelves[existingIdx],
+        enabled: true
+      }
+    } else {
+      const recentlyAddedIdx = nextShelves.findIndex((s) => s && s.id === 'recently-added')
+      const insertIdx = recentlyAddedIdx >= 0 ? recentlyAddedIdx + 1 : nextShelves.length
+      nextShelves.splice(insertIdx, 0, createReadAlongDefaultShelf(true))
+    }
+  }
+
+  library.settings = {
+    ...settings,
+    homeShelves: nextShelves,
+    readAlongShelfAutoEnabled: true
+  }
+  library.changed('settings', true)
+  await library.save()
+  return true
+}
+
 module.exports = {
   BUILTIN_BOOK_SHELVES,
   BUILTIN_PODCAST_SHELVES,
@@ -215,5 +312,9 @@ module.exports = {
   BOOK_RULE_FIELDS,
   PODCAST_RULE_FIELDS,
   VALID_RULE_OPERATORS,
+  READ_ALONG_SHELF_ID,
+  createReadAlongDefaultShelf,
+  getDefaultBookHomeShelves,
+  autoEnableReadAlongShelf,
   normalizeAndValidateHomeShelves
 }

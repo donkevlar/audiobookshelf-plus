@@ -985,14 +985,48 @@ export default {
       if (!def) return id
       return (def.labelStringKey && this.$strings[def.labelStringKey]) || def.defaultLabel
     },
+    createDefaultReadAlongShelf(enabled = false) {
+      return {
+        id: 'read-along-books',
+        kind: 'filter',
+        enabled: !!enabled,
+        label: 'Read-along Books',
+        limit: 12,
+        filter: {
+          genres: [],
+          genresMatch: 'any',
+          tags: [],
+          tagsMatch: 'any',
+          authors: [],
+          authorsMatch: 'any',
+          narrators: [],
+          narratorsMatch: 'any',
+          series: [],
+          progress: null,
+          hasEbook: null,
+          hasEpub3: true,
+          explicit: null,
+          rulesMatch: 'all',
+          rules: []
+        },
+        sortBy: 'addedAt',
+        sortDesc: true
+      }
+    },
     buildDefaultShelves() {
-      return this.builtinDefs.map((b) => ({
+      const shelves = this.builtinDefs.map((b) => ({
         id: b.id,
         kind: 'builtin',
         enabled: true,
         label: null,
         limit: null
       }))
+      if (this.isBookLibrary) {
+        const recentlyAddedIdx = shelves.findIndex((s) => s.id === 'recently-added')
+        const insertIdx = recentlyAddedIdx >= 0 ? recentlyAddedIdx + 1 : shelves.length
+        shelves.splice(insertIdx, 0, this.createDefaultReadAlongShelf(false))
+      }
+      return shelves
     },
     cloneShelvesWithBuiltins(existing) {
       if (Array.isArray(existing) && existing.length) {
@@ -1003,6 +1037,12 @@ export default {
           if (!existingBuiltinIds.has(def.id)) {
             cloned.push({ id: def.id, kind: 'builtin', enabled: false, label: null, limit: null })
           }
+        }
+        // Ensure the default "Read-along Books" filtered row appears (disabled) on book libraries if not yet present
+        if (this.isBookLibrary && !cloned.some((s) => s.id === 'read-along-books')) {
+          const recentlyAddedIdx = cloned.findIndex((s) => s.id === 'recently-added')
+          const insertIdx = recentlyAddedIdx >= 0 ? recentlyAddedIdx + 1 : cloned.length
+          cloned.splice(insertIdx, 0, this.createDefaultReadAlongShelf(false))
         }
         return cloned
       }
