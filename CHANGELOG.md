@@ -23,6 +23,17 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.23] — 2026-12-09
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.23` (`donkevlar/audiobookshelf:2.38.0-epub3.23`)
+
+### Fixed
+- **Smart Collection Evaluation (`server/utils/smartCollections.js`):** Fixed `evaluateSmartCollection` returning 0 items on live libraries because `LibraryItem`'s Sequelize `afterFind` hook moves `li.book` to `li.media` (and requires `mediaType` in `attributes`). Also fixed `minServerRating` to read `serverRating.averageRating`.
+- **Kid-Friendly Classifier Precision:** Removed `'fairy tale'` from positive patterns and added `'dark fantasy'`, `'grimdark'`, `'murder'`, `'crime'`, and `'thriller'` to blocked patterns to prevent adult fiction false positives.
+
+---
+
 ## [v2.38.0+epub3.22] — 2026-12-09
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

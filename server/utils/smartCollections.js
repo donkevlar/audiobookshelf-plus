@@ -9,7 +9,6 @@ const KID_POSITIVE_PATTERNS = [
   'middle grade',
   'picture book',
   'bedtime',
-  'fairy tale',
   'kids',
   'early reader',
   'chapter book',
@@ -29,7 +28,7 @@ const KID_POSITIVE_PATTERNS = [
 
 const KID_YA_PATTERNS = ['young adult', 'teen & young adult', 'teen fiction', 'ya fiction']
 
-const KID_BLOCKED_PATTERNS = ['erotica', 'horror', 'true crime', 'slasher', 'dark romance', 'nsfw', '18+', 'adult fiction', 'adult only', 'mature', 'explicit']
+const KID_BLOCKED_PATTERNS = ['erotica', 'horror', 'true crime', 'slasher', 'dark romance', 'dark fantasy', 'grimdark', 'murder', 'crime', 'thriller', 'nsfw', '18+', 'adult fiction', 'adult only', 'mature', 'explicit']
 
 // Cache external lookups (keyed by asin:XXX or isbn:XXX or title:XXX) for 7 days
 const externalKidLookupCache = new LRUCache({
@@ -133,7 +132,7 @@ function evaluateBookLocally(book, config) {
     return { matched: false, excluded: true, reason: null, needsExternalKidCheck: false }
   }
   if (config.minServerRating !== null) {
-    const avg = Number(book.serverRating?.average || 0)
+    const avg = Number(book.serverRating?.averageRating ?? book.serverRating?.average ?? 0)
     if (!avg || avg < config.minServerRating) {
       return { matched: false, excluded: true, reason: null, needsExternalKidCheck: false }
     }
@@ -336,7 +335,7 @@ async function evaluateSmartCollection(Database, libraryId, rawConfig, options =
       libraryId,
       mediaType: 'book'
     },
-    attributes: ['id', 'mediaId', 'extraData'],
+    attributes: ['id', 'mediaId', 'mediaType', 'extraData'],
     include: [
       {
         model: Database.bookModel,
@@ -356,7 +355,8 @@ async function evaluateSmartCollection(Database, libraryId, rawConfig, options =
   const externalCandidates = []
 
   for (const li of items) {
-    const book = li.book
+    // LibraryItem's afterFind hook moves `li.book` -> `li.media` and deletes `li.book`
+    const book = li.media || li.book
     if (!book) continue
     const bookData = {
       id: book.id,
