@@ -699,8 +699,8 @@ class User extends Model {
    * @param {string|null} [libraryItemId=null]
    * @returns {boolean}
    */
-  checkCanAccessMedia(media, libraryItemId = null) {
-    return canUserAccessMedia(this, media, libraryItemId)
+  checkCanAccessMedia(media, libraryItemId = null, options = {}) {
+    return canUserAccessMedia(this, media, libraryItemId, options)
   }
 
   /**
@@ -712,7 +712,7 @@ class User extends Model {
   checkCanAccessLibraryItem(libraryItem) {
     if (!this.checkCanAccessLibrary(libraryItem.libraryId)) return false
 
-    return canUserAccessMedia(this, libraryItem.media, libraryItem.id)
+    return canUserAccessMedia(this, libraryItem.media, libraryItem.id, { mediaType: libraryItem.mediaType })
   }
 
   /**

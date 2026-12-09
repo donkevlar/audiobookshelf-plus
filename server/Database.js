@@ -420,6 +420,9 @@ class Database {
 
     await this.cleanDatabase()
 
+    // Warm in-memory collection-book membership map for synchronous parentalControls checks
+    await require('./utils/parentalControls').refreshCollectionBookCache(this.sequelize)
+
     // Set if root user has been created
     this.hasRootUser = await this.models.user.getHasRootUser()
 

@@ -23,6 +23,16 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.21] — 2026-12-09
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.21` (`donkevlar/audiobookshelf:2.38.0-epub3.21`)
+
+### Added
+- **Allowed Collections Parental Control:** Kid and restricted profiles can now be scoped to one or more **Allowed Collections** (`parentalControls.allowedCollectionIds`) in Settings → Users. Enforced across library browsing, personalized home shelves, search, filter dropdowns, series/author pages, collections, and direct item/playback checks, with automatic live cache updates whenever books are added to or removed from collections.
+
+---
+
 ## [v2.38.0+epub3.20] — 2026-12-09
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

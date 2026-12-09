@@ -1,4 +1,5 @@
 const { DataTypes, Model } = require('sequelize')
+const { refreshCollectionBookCache } = require('../utils/parentalControls')
 
 class CollectionBook extends Model {
   constructor(values, options) {
@@ -17,6 +18,10 @@ class CollectionBook extends Model {
   }
 
   static init(sequelize) {
+    const syncCache = () => {
+      refreshCollectionBookCache(sequelize)
+    }
+
     super.init(
       {
         id: {
@@ -30,7 +35,13 @@ class CollectionBook extends Model {
         sequelize,
         timestamps: true,
         updatedAt: false,
-        modelName: 'collectionBook'
+        modelName: 'collectionBook',
+        hooks: {
+          afterCreate: syncCache,
+          afterBulkCreate: syncCache,
+          afterDestroy: syncCache,
+          afterBulkDestroy: syncCache
+        }
       }
     )
 

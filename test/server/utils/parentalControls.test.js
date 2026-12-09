@@ -10,7 +10,8 @@ const {
   verifyPin,
   isPinRateLimited,
   recordPinFailure,
-  clearPinFailures
+  clearPinFailures,
+  setCollectionBookMembershipCache
 } = require('../../../server/utils/parentalControls')
 
 function makeUser(overrides = {}) {
@@ -146,5 +147,39 @@ describe('parentalControls', () => {
     assert.strictEqual(isPinRateLimited(key), true)
     clearPinFailures(key)
     assert.strictEqual(isPinRateLimited(key), false)
+  })
+
+  it('enforces allowedCollectionIds in both JS and SQL checks', () => {
+    setCollectionBookMembershipCache(
+      new Map([
+        ['col-kids', new Set(['book-1', 'book-2'])],
+        ['col-adult', new Set(['book-3'])]
+      ])
+    )
+    const kid = makeUser({
+      extraData: {
+        parentalControls: {
+          enabled: true,
+          isKidProfile: true,
+          allowedCollectionIds: ['col-kids'],
+          allowedItemIds: ['li-override']
+        }
+      }
+    })
+
+    // Book in allowed collection passes
+    assert.strictEqual(canUserAccessMedia(kid, { id: 'book-1', explicit: false, genres: [], tags: [] }, 'li-1', { mediaType: 'book' }), true)
+    // Book outside allowed collection denied
+    assert.strictEqual(canUserAccessMedia(kid, { id: 'book-3', explicit: false, genres: [], tags: [] }, 'li-3', { mediaType: 'book' }), false)
+    // Per-item allow override still passes even if not in collection
+    assert.strictEqual(canUserAccessMedia(kid, { id: 'book-99', explicit: false, genres: [], tags: [] }, 'li-override', { mediaType: 'book' }), true)
+    // Podcasts are unaffected by book collection allow-list
+    assert.strictEqual(canUserAccessMedia(kid, { id: 'pod-1', explicit: false, genres: [], tags: [], episodes: [] }, 'li-pod', { mediaType: 'podcast' }), true)
+
+    const { sql, replacements } = buildMediaRestrictionSql(kid, { mediaAlias: 'b', mediaType: 'book', libraryItemIdExpr: 'li.id' })
+    assert.ok(sql.includes('EXISTS (SELECT 1 FROM collectionBooks _pc_cb WHERE _pc_cb.bookId = b.id AND _pc_cb.collectionId IN (:pcAllowedCollectionIds))'))
+    assert.deepStrictEqual(replacements.pcAllowedCollectionIds, ['col-kids'])
+
+    setCollectionBookMembershipCache(new Map())
   })
 })

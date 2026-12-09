@@ -3,6 +3,7 @@ const bcrypt = require('../libs/bcryptjs')
 const DEFAULT_PARENTAL_CONTROLS = Object.freeze({
   enabled: false,
   isKidProfile: false,
+  allowedCollectionIds: [],
   allowedGenres: [],
   blockedGenres: [],
   blockedTags: [],
@@ -10,6 +11,42 @@ const DEFAULT_PARENTAL_CONTROLS = Object.freeze({
   blockedItemIds: [],
   requirePinToSwitchOut: false
 })
+
+// Live in-memory Map<collectionId, Set<bookId>> kept in sync by CollectionBook/Collection hooks
+let collectionBookMembership = new Map()
+
+function setCollectionBookMembershipCache(map) {
+  collectionBookMembership = map instanceof Map ? map : new Map()
+}
+
+async function refreshCollectionBookCache(sequelize) {
+  if (!sequelize) return
+  try {
+    const [rows] = await sequelize.query('SELECT collectionId, bookId FROM collectionBooks', { raw: true })
+    const next = new Map()
+    for (const row of rows || []) {
+      if (!row?.collectionId || !row?.bookId) continue
+      let set = next.get(row.collectionId)
+      if (!set) {
+        set = new Set()
+        next.set(row.collectionId, set)
+      }
+      set.add(row.bookId)
+    }
+    collectionBookMembership = next
+  } catch (err) {
+    // Table may not exist yet during initial migration
+  }
+}
+
+function isBookInAllowedCollections(bookId, allowedCollectionIds) {
+  if (!bookId || !Array.isArray(allowedCollectionIds) || !allowedCollectionIds.length) return false
+  for (const colId of allowedCollectionIds) {
+    const books = collectionBookMembership.get(colId)
+    if (books && books.has(bookId)) return true
+  }
+  return false
+}
 
 const PIN_RE = /^\d{4,6}$/
 
@@ -43,11 +80,20 @@ function normalizeStringList(arr, maxItems = 200) {
  */
 function normalizeParentalControls(input) {
   if (!input || typeof input !== 'object') {
-    return { ...DEFAULT_PARENTAL_CONTROLS, allowedGenres: [], blockedGenres: [], blockedTags: [], allowedItemIds: [], blockedItemIds: [] }
+    return {
+      ...DEFAULT_PARENTAL_CONTROLS,
+      allowedCollectionIds: [],
+      allowedGenres: [],
+      blockedGenres: [],
+      blockedTags: [],
+      allowedItemIds: [],
+      blockedItemIds: []
+    }
   }
 
   const enabled = Boolean(input.enabled)
   const isKidProfile = Boolean(input.isKidProfile)
+  const allowedCollectionIds = normalizeStringList(input.allowedCollectionIds, 200)
   const allowedGenres = normalizeStringList(input.allowedGenres)
   const blockedGenres = normalizeStringList(input.blockedGenres)
   const blockedTags = normalizeStringList(input.blockedTags)
@@ -58,6 +104,7 @@ function normalizeParentalControls(input) {
   return {
     enabled,
     isKidProfile: enabled ? isKidProfile : false,
+    allowedCollectionIds,
     allowedGenres,
     blockedGenres,
     blockedTags,
@@ -96,7 +143,7 @@ function hasAnyContentRestrictions(user) {
   }
   const pc = getUserParentalControls(user)
   if (!pc.enabled) return false
-  return Boolean(pc.allowedGenres.length || pc.blockedGenres.length || pc.blockedTags.length || pc.blockedItemIds.length)
+  return Boolean(pc.allowedCollectionIds.length || pc.allowedGenres.length || pc.blockedGenres.length || pc.blockedTags.length || pc.blockedItemIds.length)
 }
 
 /**
@@ -106,9 +153,12 @@ function hasAnyContentRestrictions(user) {
  * @param {import('../models/User')} user
  * @param {object} media - Book or Podcast instance/object
  * @param {string|null} [libraryItemId=null]
+ * @param {object} [options]
+ * @param {string|null} [options.mediaType=null]
+ * @param {string|null} [options.collectionId=null]
  * @returns {boolean}
  */
-function canUserAccessMedia(user, media, libraryItemId = null) {
+function canUserAccessMedia(user, media, libraryItemId = null, options = {}) {
   if (!user || !media) return false
 
   const pc = getUserParentalControls(user)
@@ -161,6 +211,15 @@ function canUserAccessMedia(user, media, libraryItemId = null) {
     if (!genres.length) return false
     const allowedGenreSet = new Set(pc.allowedGenres.map((g) => g.toLowerCase()))
     if (!genres.some((g) => typeof g === 'string' && allowedGenreSet.has(g.toLowerCase()))) {
+      return false
+    }
+  }
+
+  // 8. Parental allowed collections (applies to books: book must belong to at least one allowed collection)
+  const isPodcast = options.mediaType === 'podcast' || Array.isArray(media.episodes)
+  if (!isPodcast && pc.allowedCollectionIds.length) {
+    const inExplicitCollection = Boolean(options.collectionId && pc.allowedCollectionIds.includes(options.collectionId))
+    if (!inExplicitCollection && !isBookInAllowedCollections(media.id, pc.allowedCollectionIds)) {
       return false
     }
   }
@@ -224,6 +283,11 @@ function buildMediaRestrictionSql(user, options = {}) {
     if (pc.allowedGenres.length) {
       replacements.pcAllowedGenres = pc.allowedGenres.map((g) => g.toLowerCase())
       conditions.push(`(json_valid(${col('genres')}) AND EXISTS (SELECT 1 FROM json_each(${col('genres')}) WHERE LOWER(json_each.value) IN (:pcAllowedGenres)))`)
+    }
+
+    if (mediaType === 'book' && pc.allowedCollectionIds.length) {
+      replacements.pcAllowedCollectionIds = pc.allowedCollectionIds
+      conditions.push(`EXISTS (SELECT 1 FROM collectionBooks _pc_cb WHERE _pc_cb.bookId = ${col('id')} AND _pc_cb.collectionId IN (:pcAllowedCollectionIds))`)
     }
 
     if (pc.blockedItemIds.length) {
@@ -330,5 +394,8 @@ module.exports = {
   verifyPin,
   isPinRateLimited,
   recordPinFailure,
-  clearPinFailures
+  clearPinFailures,
+  setCollectionBookMembershipCache,
+  refreshCollectionBookCache,
+  isBookInAllowedCollections
 }

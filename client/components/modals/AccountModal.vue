@@ -180,7 +180,11 @@
                 </div>
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+              <div class="mt-4">
+                <ui-multi-select-dropdown v-model="newUser.parentalControls.allowedCollectionIds" :items="collectionItems" label="Allowed Collections (optional allow-list — kid only sees books in these collections)" />
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                 <div>
                   <ui-multi-select-dropdown v-model="newUser.parentalControls.allowedGenres" :items="genreItems" label="Allowed Genres (optional allow-list)" />
                 </div>
@@ -275,6 +279,7 @@ export default {
       isNew: true,
       tags: [],
       genres: [],
+      collections: [],
       loadingTags: false,
       unlinkingFromOpenID: false,
       profilePinInput: '',
@@ -342,6 +347,17 @@ export default {
       return this.genres.map((g) => ({
         text: g,
         value: g
+      }))
+    },
+    collectionItems() {
+      const libNameById = {}
+      for (const lib of this.libraries) {
+        libNameById[lib.id] = lib.name
+      }
+      const showLibSuffix = this.libraries.length > 1
+      return this.collections.map((c) => ({
+        text: showLibSuffix && libNameById[c.libraryId] ? `${c.name} (${libNameById[c.libraryId]})` : c.name,
+        value: c.id
       }))
     },
     accountHasProfilePin() {
@@ -415,6 +431,16 @@ export default {
           console.error('Failed to load genres', error)
         })
     },
+    fetchAllCollections() {
+      this.$axios
+        .$get(`/api/collections`)
+        .then((res) => {
+          this.collections = res.collections || []
+        })
+        .catch((error) => {
+          console.error('Failed to load collections', error)
+        })
+    },
     applyKidProfilePreset() {
       this.newUser.type = 'user'
       this.newUser.isLocked = true
@@ -433,6 +459,7 @@ export default {
         enabled: true,
         isKidProfile: true,
         requirePinToSwitchOut: true,
+        allowedCollectionIds: [...(this.newUser.parentalControls?.allowedCollectionIds || [])],
         allowedGenres: [...(this.newUser.parentalControls?.allowedGenres || [])],
         blockedGenres: [...(this.newUser.parentalControls?.blockedGenres || [])],
         blockedTags: [...(this.newUser.parentalControls?.blockedTags || [])],
@@ -572,6 +599,7 @@ export default {
     init() {
       this.fetchAllTags()
       this.fetchAllGenres()
+      this.fetchAllCollections()
       this.isNew = !this.account
       this.profilePinInput = ''
       this.clearProfilePin = false
@@ -579,6 +607,7 @@ export default {
       const defaultPc = {
         enabled: false,
         isKidProfile: false,
+        allowedCollectionIds: [],
         allowedGenres: [],
         blockedGenres: [],
         blockedTags: [],
@@ -606,6 +635,7 @@ export default {
           parentalControls: {
             ...defaultPc,
             ...pc,
+            allowedCollectionIds: [...(pc.allowedCollectionIds || [])],
             allowedGenres: [...(pc.allowedGenres || [])],
             blockedGenres: [...(pc.blockedGenres || [])],
             blockedTags: [...(pc.blockedTags || [])],

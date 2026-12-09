@@ -1,4 +1,5 @@
 const { DataTypes, Model, Sequelize } = require('sequelize')
+const { refreshCollectionBookCache } = require('../utils/parentalControls')
 
 class Collection extends Model {
   constructor(values, options) {
@@ -74,13 +75,19 @@ class Collection extends Model {
       ],
       order: [[this.sequelize.models.book, this.sequelize.models.collectionBook, 'order', 'ASC']]
     })
+    const allowedColIds = user?.parentalControls?.enabled && user.parentalControls.allowedCollectionIds?.length ? user.parentalControls.allowedCollectionIds : null
+
     // TODO: Handle user permission restrictions on initial query
     return collections
       .map((c) => {
+        if (allowedColIds && !allowedColIds.includes(c.id)) {
+          return null
+        }
+
         // Filter books using user permissions
         const books =
           c.books?.filter((b) => {
-            if (user && !user.checkCanAccessMedia(b, b.libraryItem?.id)) {
+            if (user && !user.checkCanAccessMedia(b, b.libraryItem?.id, { collectionId: c.id, mediaType: 'book' })) {
               return false
             }
             return true
@@ -148,9 +155,14 @@ class Collection extends Model {
       return { collectionName: null, libraryItems: [], count: 0 }
     }
 
+    const allowedColIds = user?.parentalControls?.enabled && user.parentalControls.allowedCollectionIds?.length ? user.parentalControls.allowedCollectionIds : null
+    if (allowedColIds && !allowedColIds.includes(collection.id)) {
+      return { collectionName: null, libraryItems: [], count: 0 }
+    }
+
     const filteredBooks = (collection.books || []).filter((b) => {
       if (!b.libraryItem) return false
-      if (user && !user.checkCanAccessMedia(b, b.libraryItem.id)) return false
+      if (user && !user.checkCanAccessMedia(b, b.libraryItem.id, { collectionId: collection.id, mediaType: 'book' })) return false
       return true
     })
 
@@ -208,12 +220,17 @@ class Collection extends Model {
       ]
     })
 
+    const allowedColIds = user?.parentalControls?.enabled && user.parentalControls.allowedCollectionIds?.length ? user.parentalControls.allowedCollectionIds : null
+
     const accessible = collections
       .map((c) => {
+        if (allowedColIds && !allowedColIds.includes(c.id)) {
+          return null
+        }
         const originalLen = c.books?.length || 0
         const books = (c.books || []).filter((b) => {
           if (!b.libraryItem) return false
-          if (user && !user.checkCanAccessMedia(b, b.libraryItem.id)) return false
+          if (user && !user.checkCanAccessMedia(b, b.libraryItem.id, { collectionId: c.id, mediaType: 'book' })) return false
           return true
         })
 
@@ -305,7 +322,15 @@ class Collection extends Model {
       },
       {
         sequelize,
-        modelName: 'collection'
+        modelName: 'collection',
+        hooks: {
+          afterDestroy: () => {
+            refreshCollectionBookCache(sequelize)
+          },
+          afterBulkDestroy: () => {
+            refreshCollectionBookCache(sequelize)
+          }
+        }
       }
     )
 
@@ -356,7 +381,12 @@ class Collection extends Model {
     // Filter books using user permissions
     // TODO: Handle user permission restrictions on initial query
     if (user) {
-      const books = this.books.filter((b) => user.checkCanAccessMedia(b, b.libraryItem?.id))
+      const allowedColIds = user.parentalControls?.enabled && user.parentalControls.allowedCollectionIds?.length ? user.parentalControls.allowedCollectionIds : null
+      if (allowedColIds && !allowedColIds.includes(this.id)) {
+        return null
+      }
+
+      const books = this.books.filter((b) => user.checkCanAccessMedia(b, b.libraryItem?.id, { collectionId: this.id, mediaType: 'book' }))
 
       // Users with restricted permissions will not see this collection
       if (!books.length && this.books.length) {
