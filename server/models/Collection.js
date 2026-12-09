@@ -80,13 +80,8 @@ class Collection extends Model {
         // Filter books using user permissions
         const books =
           c.books?.filter((b) => {
-            if (user) {
-              if (b.tags?.length && !user.checkCanAccessLibraryItemWithTags(b.tags)) {
-                return false
-              }
-              if (b.explicit === true && !user.canAccessExplicitContent) {
-                return false
-              }
+            if (user && !user.checkCanAccessMedia(b, b.libraryItem?.id)) {
+              return false
             }
             return true
           }) || []
@@ -155,10 +150,7 @@ class Collection extends Model {
 
     const filteredBooks = (collection.books || []).filter((b) => {
       if (!b.libraryItem) return false
-      if (user) {
-        if (!user.checkCanAccessLibraryItemWithTags(b.tags)) return false
-        if (b.explicit === true && !user.canAccessExplicitContent) return false
-      }
+      if (user && !user.checkCanAccessMedia(b, b.libraryItem.id)) return false
       return true
     })
 
@@ -221,10 +213,7 @@ class Collection extends Model {
         const originalLen = c.books?.length || 0
         const books = (c.books || []).filter((b) => {
           if (!b.libraryItem) return false
-          if (user) {
-            if (!user.checkCanAccessLibraryItemWithTags(b.tags)) return false
-            if (b.explicit === true && !user.canAccessExplicitContent) return false
-          }
+          if (user && !user.checkCanAccessMedia(b, b.libraryItem.id)) return false
           return true
         })
 
@@ -367,15 +356,7 @@ class Collection extends Model {
     // Filter books using user permissions
     // TODO: Handle user permission restrictions on initial query
     if (user) {
-      const books = this.books.filter((b) => {
-        if (b.tags?.length && !user.checkCanAccessLibraryItemWithTags(b.tags)) {
-          return false
-        }
-        if (b.explicit === true && !user.canAccessExplicitContent) {
-          return false
-        }
-        return true
-      })
+      const books = this.books.filter((b) => user.checkCanAccessMedia(b, b.libraryItem?.id))
 
       // Users with restricted permissions will not see this collection
       if (!books.length && this.books.length) {

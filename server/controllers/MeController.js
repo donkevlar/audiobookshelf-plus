@@ -9,6 +9,7 @@ const userStats = require('../utils/queries/userStats')
 const parseUserAgent = require('../utils/parsers/parseUserAgent')
 const ServerSettings = require('../objects/settings/ServerSettings')
 const { normalizeAndValidateHomeShelves } = require('../utils/homeShelves')
+const { isValidPin, hashPin, verifyPin } = require('../utils/parentalControls')
 
 /**
  * @typedef RequestUserObject
@@ -782,6 +783,95 @@ class MeController {
       bookRatings: userJson.bookRatings,
       serverRating
     })
+  }
+
+  /**
+   * PATCH: /api/me/pin
+   * Set, update, or clear the current user's 4-6 digit Profile Switch PIN.
+   * Body: { pin?: string, currentPin?: string, requirePinOnSwitch?: boolean, clearPin?: boolean }
+   *
+   * @param {RequestWithUser} req
+   * @param {Response} res
+   */
+  async updateProfilePin(req, res) {
+    if (req.user.isGuest || (req.user.isLocked && !req.user.isAdminOrUp)) {
+      return res.status(403).send('This account cannot change profile PIN settings')
+    }
+
+    const nextExtra = { ...(req.user.extraData || {}) }
+    const existingHash = nextExtra.profilePinHash || null
+
+    // Non-admins modifying or clearing an existing PIN must provide their current PIN
+    if (existingHash && !req.user.isAdminOrUp && (req.body?.clearPin || req.body?.pin !== undefined)) {
+      const ok = await verifyPin(String(req.body?.currentPin || ''), existingHash)
+      if (!ok) {
+        return res.status(403).send('Current PIN is incorrect')
+      }
+    }
+
+    if (req.body?.clearPin === true) {
+      delete nextExtra.profilePinHash
+      nextExtra.requirePinOnSwitch = false
+    } else if (req.body?.pin !== undefined && req.body?.pin !== null && req.body?.pin !== '') {
+      const pinStr = String(req.body.pin)
+      if (!isValidPin(pinStr)) {
+        return res.status(400).send('Profile PIN must be 4 to 6 digits')
+      }
+      nextExtra.profilePinHash = await hashPin(pinStr)
+      nextExtra.requirePinOnSwitch = req.body.requirePinOnSwitch !== false
+    } else if (req.body?.requirePinOnSwitch !== undefined && existingHash) {
+      nextExtra.requirePinOnSwitch = !!req.body.requirePinOnSwitch
+    } else {
+      return res.status(400).send('No PIN changes provided')
+    }
+
+    req.user.extraData = nextExtra
+    req.user.changed('extraData', true)
+    await req.user.save()
+
+    const userJson = req.user.toOldJSONForBrowser()
+    SocketAuthority.clientEmitter(req.user.id, 'user_updated', userJson)
+    res.json({
+      success: true,
+      user: userJson
+    })
+  }
+
+  /**
+   * POST: /api/me/verify-pin
+   * Verify a 4-6 digit profile PIN against a target user (if specified) or any active admin/root user with a PIN.
+   * Body: { pin: string, targetUserId?: string }
+   *
+   * @param {RequestWithUser} req
+   * @param {Response} res
+   */
+  async verifyProfilePin(req, res) {
+    const pinStr = typeof req.body?.pin === 'string' ? req.body.pin.trim() : ''
+    if (!isValidPin(pinStr)) {
+      return res.status(400).json({ valid: false, error: 'PIN must be 4 to 6 digits' })
+    }
+
+    const targetUserId = typeof req.body?.targetUserId === 'string' ? req.body.targetUserId.trim() : null
+    if (targetUserId) {
+      const targetUser = await Database.userModel.getUserById(targetUserId)
+      if (targetUser?.extraData?.profilePinHash) {
+        const valid = await verifyPin(pinStr, targetUser.extraData.profilePinHash)
+        return res.json({ valid })
+      }
+    }
+
+    const adminUsers = await Database.userModel.findAll({
+      where: {
+        type: ['root', 'admin'],
+        isActive: true
+      }
+    })
+    for (const admin of adminUsers) {
+      if (admin.extraData?.profilePinHash && (await verifyPin(pinStr, admin.extraData.profilePinHash))) {
+        return res.json({ valid: true })
+      }
+    }
+    return res.json({ valid: false })
   }
 }
 module.exports = new MeController()

@@ -147,6 +147,7 @@ class ApiRouter {
     this.router.get('/users/online', UserController.getOnlineUsers.bind(this))
     this.router.get('/users/:id', UserController.middleware.bind(this), UserController.findOne.bind(this))
     this.router.patch('/users/:id', UserController.middleware.bind(this), UserController.update.bind(this))
+    this.router.patch('/users/:id/parental-access', UserController.middleware.bind(this), UserController.updateParentalItemAccess.bind(this))
     this.router.delete('/users/:id', UserController.middleware.bind(this), UserController.delete.bind(this))
     this.router.patch('/users/:id/openid-unlink', UserController.middleware.bind(this), UserController.unlinkFromOpenID.bind(this))
     this.router.get('/users/:id/listening-sessions', UserController.middleware.bind(this), UserController.getListeningSessions.bind(this))
@@ -208,6 +209,8 @@ class ApiRouter {
     this.router.patch('/me/branding', MeController.updateUserBranding.bind(this))
     this.router.patch('/me/libraries/:id/home-shelves', MeController.updateUserLibraryHomeShelves.bind(this))
     this.router.patch('/me/item/:id/rating', MeController.updateBookRating.bind(this))
+    this.router.patch('/me/pin', this.auth.passwordChangeRateLimiter, MeController.updateProfilePin.bind(this))
+    this.router.post('/me/verify-pin', this.auth.authRateLimiter, MeController.verifyProfilePin.bind(this))
 
     //
     // Backup Routes

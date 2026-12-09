@@ -2,6 +2,7 @@ const Sequelize = require('sequelize')
 const Logger = require('../../Logger')
 const Database = require('../../Database')
 const libraryItemsBookFilters = require('./libraryItemsBookFilters')
+const { buildMediaRestrictionSql } = require('../parentalControls')
 
 module.exports = {
   decode(text) {
@@ -93,22 +94,12 @@ module.exports = {
       }
     }
 
-    // Handle user permissions to only include series with at least 1 book
-    if (userPermissionBookWhere.bookWhere.length) {
+    // Handle user permissions to only include series with at least 1 accessible book
+    const bookRestriction = buildMediaRestrictionSql(user, { mediaAlias: 'b', mediaType: 'book' })
+    if (bookRestriction.sql) {
       if (!attrQuery) attrQuery = 'SELECT 1 FROM books b INNER JOIN bookSeries bs ON bs.bookId = b.id WHERE bs.seriesId = series.id'
-
-      if (!user.canAccessExplicitContent) {
-        attrQuery += ' AND b.explicit = 0'
-      }
-      if (!user.permissions?.accessAllTags && !user.permissions?.selectedTagsNotAccessible && !user.permissions?.itemTagsSelected?.length) {
-        attrQuery += ' AND 0'
-      } else if (!user.permissions?.accessAllTags && user.permissions?.itemTagsSelected?.length) {
-        if (user.permissions.selectedTagsNotAccessible) {
-          attrQuery += ' AND (b.tags IS NULL OR NOT json_valid(b.tags) OR NOT EXISTS (SELECT 1 FROM json_each(b.tags) WHERE json_each.value IN (:userTagsSelected)))'
-        } else {
-          attrQuery += ' AND (json_valid(b.tags) AND EXISTS (SELECT 1 FROM json_each(b.tags) WHERE json_each.value IN (:userTagsSelected)))'
-        }
-      }
+      attrQuery += ` AND ${bookRestriction.sql}`
+      Object.assign(userPermissionBookWhere.replacements, bookRestriction.replacements)
     }
 
     if (attrQuery) {

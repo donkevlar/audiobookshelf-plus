@@ -5,6 +5,7 @@ const SocketAuthority = require('../SocketAuthority')
 const Database = require('../Database')
 
 const { toNumber } = require('../utils/index')
+const { normalizeParentalControls, isValidPin, hashPin } = require('../utils/parentalControls')
 
 /**
  * @typedef RequestUserObject
@@ -20,6 +21,59 @@ const { toNumber } = require('../utils/index')
 
 class UserController {
   constructor() {}
+
+  /**
+   * PATCH: /api/users/:id/parental-access
+   * Admin endpoint to explicitly allow, block, or reset a single library item for a restricted/kid user.
+   * Body: { libraryItemId: string, mode: 'allow' | 'block' | 'default' }
+   *
+   * @param {UserControllerRequest} req
+   * @param {Response} res
+   */
+  async updateParentalItemAccess(req, res) {
+    if (!req.user.isAdminOrUp) return res.sendStatus(403)
+    const user = req.reqUser
+    if (!user || user.isAdminOrUp) {
+      return res.status(400).send('Parental item overrides only apply to non-admin users')
+    }
+
+    const libraryItemId = typeof req.body?.libraryItemId === 'string' ? req.body.libraryItemId.trim() : ''
+    const mode = req.body?.mode
+    if (!libraryItemId || !['allow', 'block', 'default'].includes(mode)) {
+      return res.status(400).send('Invalid request: libraryItemId and mode ("allow", "block", or "default") are required')
+    }
+
+    const currentPc = normalizeParentalControls(user.extraData?.parentalControls)
+    const allowedItemIds = currentPc.allowedItemIds.filter((id) => id !== libraryItemId)
+    const blockedItemIds = currentPc.blockedItemIds.filter((id) => id !== libraryItemId)
+
+    if (mode === 'allow') {
+      allowedItemIds.push(libraryItemId)
+      currentPc.enabled = true
+    } else if (mode === 'block') {
+      blockedItemIds.push(libraryItemId)
+      currentPc.enabled = true
+    }
+
+    currentPc.allowedItemIds = allowedItemIds
+    currentPc.blockedItemIds = blockedItemIds
+
+    const nextExtra = { ...(user.extraData || {}), parentalControls: currentPc }
+    user.extraData = nextExtra
+    user.changed('extraData', true)
+    await user.save()
+
+    const userJson = user.toOldJSONForBrowser()
+    SocketAuthority.clientEmitter(req.user.id, 'user_updated', userJson)
+    if (user.id !== req.user.id) {
+      SocketAuthority.clientEmitter(user.id, 'user_updated', userJson)
+    }
+
+    res.json({
+      success: true,
+      user: userJson
+    })
+  }
 
   /**
    *
@@ -167,6 +221,27 @@ class UserController {
     permissions.itemTagsSelected = reqItemTagsSelected || []
     permissions.librariesAccessible = reqLibrariesAccessible || []
 
+    const extraData = {
+      seriesHideFromContinueListening: []
+    }
+
+    if (req.body.parentalControls && typeof req.body.parentalControls === 'object' && userType !== 'admin' && userType !== 'root') {
+      extraData.parentalControls = normalizeParentalControls(req.body.parentalControls)
+    }
+
+    if (req.body.profilePin !== undefined && req.body.profilePin !== null && req.body.profilePin !== '') {
+      if (!isValidPin(String(req.body.profilePin))) {
+        return res.status(400).send('Profile PIN must be 4 to 6 digits')
+      }
+      extraData.profilePinHash = await hashPin(String(req.body.profilePin))
+      extraData.requirePinOnSwitch = req.body.requirePinOnSwitch !== false
+    }
+
+    const isLocked =
+      req.body.isLocked !== undefined
+        ? !!req.body.isLocked
+        : Boolean(extraData.parentalControls?.enabled && extraData.parentalControls?.isKidProfile)
+
     const newUser = {
       id: userId,
       type: userType,
@@ -175,11 +250,10 @@ class UserController {
       pash,
       token,
       isActive: !!req.body.isActive,
+      isLocked,
       permissions,
       bookmarks: [],
-      extraData: {
-        seriesHideFromContinueListening: []
-      }
+      extraData
     }
 
     const user = await Database.userModel.create(newUser)
@@ -321,8 +395,53 @@ class UserController {
       user.isActive = updatePayload.isActive
       hasUpdates = true
     }
+    if (updatePayload.isLocked !== undefined && !user.isRoot && !!updatePayload.isLocked !== user.isLocked) {
+      user.isLocked = !!updatePayload.isLocked
+      hasUpdates = true
+    }
     if (updatePayload.lastSeen && typeof updatePayload.lastSeen === 'number') {
       user.lastSeen = updatePayload.lastSeen
+      hasUpdates = true
+    }
+
+    // Update parentalControls / profile PIN in extraData
+    const effectiveType = updatePayload.type || user.type
+    let extraDataChanged = false
+    const nextExtraData = { ...(user.extraData || {}) }
+
+    if (updatePayload.parentalControls !== undefined && effectiveType !== 'root' && effectiveType !== 'admin') {
+      nextExtraData.parentalControls = normalizeParentalControls(updatePayload.parentalControls)
+      extraDataChanged = true
+    } else if (effectiveType === 'root' || effectiveType === 'admin') {
+      if (nextExtraData.parentalControls?.enabled) {
+        nextExtraData.parentalControls = normalizeParentalControls(null)
+        extraDataChanged = true
+      }
+    }
+
+    if (updatePayload.clearProfilePin === true) {
+      delete nextExtraData.profilePinHash
+      nextExtraData.requirePinOnSwitch = false
+      extraDataChanged = true
+    } else if (updatePayload.profilePin !== undefined && updatePayload.profilePin !== null && updatePayload.profilePin !== '') {
+      if (!isValidPin(String(updatePayload.profilePin))) {
+        return res.status(400).send('Profile PIN must be 4 to 6 digits')
+      }
+      nextExtraData.profilePinHash = await hashPin(String(updatePayload.profilePin))
+      if (updatePayload.requirePinOnSwitch !== undefined) {
+        nextExtraData.requirePinOnSwitch = !!updatePayload.requirePinOnSwitch
+      } else if (nextExtraData.requirePinOnSwitch === undefined) {
+        nextExtraData.requirePinOnSwitch = true
+      }
+      extraDataChanged = true
+    } else if (updatePayload.requirePinOnSwitch !== undefined && nextExtraData.profilePinHash) {
+      nextExtraData.requirePinOnSwitch = !!updatePayload.requirePinOnSwitch
+      extraDataChanged = true
+    }
+
+    if (extraDataChanged) {
+      user.extraData = nextExtraData
+      user.changed('extraData', true)
       hasUpdates = true
     }
 
@@ -344,7 +463,11 @@ class UserController {
       }
 
       await user.save()
-      SocketAuthority.clientEmitter(req.user.id, 'user_updated', user.toOldJSONForBrowser())
+      const userJson = user.toOldJSONForBrowser()
+      SocketAuthority.clientEmitter(req.user.id, 'user_updated', userJson)
+      if (user.id !== req.user.id) {
+        SocketAuthority.clientEmitter(user.id, 'user_updated', userJson)
+      }
     }
 
     res.json({
@@ -489,6 +612,59 @@ class UserController {
     res.json({
       usersOnline: SocketAuthority.getUsersOnline(),
       openSessions: this.playbackSessionManager.sessions
+    })
+  }
+
+  /**
+   * PATCH: /api/users/:id/parental-access
+   * Admin endpoint to explicitly allow, block, or reset a single library item for a restricted/kid user.
+   * Body: { libraryItemId: string, mode: 'allow' | 'block' | 'default' }
+   *
+   * @param {UserControllerRequest} req
+   * @param {Response} res
+   */
+  async updateParentalItemAccess(req, res) {
+    if (!req.user.isAdminOrUp) return res.sendStatus(403)
+    const user = req.reqUser
+    if (!user || user.isAdminOrUp) {
+      return res.status(400).send('Parental item overrides only apply to non-admin users')
+    }
+
+    const libraryItemId = typeof req.body?.libraryItemId === 'string' ? req.body.libraryItemId.trim() : ''
+    const mode = req.body?.mode
+    if (!libraryItemId || !['allow', 'block', 'default'].includes(mode)) {
+      return res.status(400).send('Invalid request: libraryItemId and mode ("allow", "block", or "default") are required')
+    }
+
+    const currentPc = normalizeParentalControls(user.extraData?.parentalControls)
+    const allowedItemIds = currentPc.allowedItemIds.filter((id) => id !== libraryItemId)
+    const blockedItemIds = currentPc.blockedItemIds.filter((id) => id !== libraryItemId)
+
+    if (mode === 'allow') {
+      allowedItemIds.push(libraryItemId)
+      currentPc.enabled = true
+    } else if (mode === 'block') {
+      blockedItemIds.push(libraryItemId)
+      currentPc.enabled = true
+    }
+
+    currentPc.allowedItemIds = allowedItemIds
+    currentPc.blockedItemIds = blockedItemIds
+
+    const nextExtra = { ...(user.extraData || {}), parentalControls: currentPc }
+    user.extraData = nextExtra
+    user.changed('extraData', true)
+    await user.save()
+
+    const userJson = user.toOldJSONForBrowser()
+    SocketAuthority.clientEmitter(req.user.id, 'user_updated', userJson)
+    if (user.id !== req.user.id) {
+      SocketAuthority.clientEmitter(user.id, 'user_updated', userJson)
+    }
+
+    res.json({
+      success: true,
+      user: userJson
     })
   }
 

@@ -6,6 +6,7 @@ const authorFilters = require('./authorFilters')
 const ShareManager = require('../../managers/ShareManager')
 const { profile } = require('../profiler')
 const stringifySequelizeQuery = require('../stringifySequelizeQuery')
+const { buildMediaRestrictionSql } = require('../parentalControls')
 const countCache = new Map()
 
 module.exports = {
@@ -16,24 +17,11 @@ module.exports = {
    */
   getUserPermissionBookWhereQuery(user) {
     const bookWhere = []
-    const replacements = {}
-    if (!user) return { bookWhere, replacements }
+    if (!user) return { bookWhere, replacements: {} }
 
-    if (!user.canAccessExplicitContent) {
-      bookWhere.push({
-        explicit: false
-      })
-    }
-    if (!user.permissions?.accessAllTags && !user.permissions?.selectedTagsNotAccessible && !user.permissions?.itemTagsSelected?.length) {
-      // Empty allow-list: the per-item check denies every item. An empty block-list denies nothing.
-      bookWhere.push(Sequelize.where(Sequelize.literal('1'), 0))
-    } else if (!user.permissions?.accessAllTags && user.permissions?.itemTagsSelected?.length) {
-      replacements['userTagsSelected'] = user.permissions.itemTagsSelected
-      if (user.permissions.selectedTagsNotAccessible) {
-        bookWhere.push(Sequelize.literal(`(tags IS NULL OR NOT json_valid(tags) OR NOT EXISTS (SELECT 1 FROM json_each(tags) WHERE json_each.value IN (:userTagsSelected)))`))
-      } else {
-        bookWhere.push(Sequelize.literal(`(json_valid(tags) AND EXISTS (SELECT 1 FROM json_each(tags) WHERE json_each.value IN (:userTagsSelected)))`))
-      }
+    const { sql, replacements } = buildMediaRestrictionSql(user, { mediaAlias: 'book', mediaType: 'book' })
+    if (sql) {
+      bookWhere.push(Sequelize.literal(sql))
     }
     return {
       bookWhere,
@@ -1492,6 +1480,15 @@ module.exports = {
     const canPreFilterJson = typeof query === 'string' && query.length > 0 && !/["\\]/.test(query)
     const jsonPreFilter = (col) => (canPreFilterJson ? `(${textSearchQuery.matchExpression(col)} OR INSTR(${col}, '\\u') > 0) AND ` : '')
 
+    const rawBookRestriction = buildMediaRestrictionSql(user, { mediaAlias: 'b', mediaType: 'book', libraryItemIdExpr: 'li.id' })
+    const rawBookCond = rawBookRestriction.sql ? ` AND ${rawBookRestriction.sql}` : ''
+    const rawSearchReplacements = {
+      ...rawBookRestriction.replacements,
+      libraryId: library.id,
+      limit,
+      offset
+    }
+
     // Execute all 6 independent search queries concurrently
     const [books, [narratorResults], [tagResults], [genreResults], allSeries, authorMatches] = await Promise.all([
       // Search title, subtitle, asin, isbn
@@ -1543,31 +1540,19 @@ module.exports = {
         limit,
         offset
       }),
-      // Search narrators
-      Database.sequelize.query(`SELECT value, count(*) AS numBooks FROM books b INNER JOIN libraryItems li ON b.id = li.mediaId AND li.mediaType = 'book' AND li.libraryId = :libraryId, json_each(b.narrators) WHERE ${jsonPreFilter('b.narrators')}json_valid(b.narrators) AND ${matchJsonValue} GROUP BY value LIMIT :limit OFFSET :offset;`, {
-        replacements: {
-          libraryId: library.id,
-          limit,
-          offset
-        },
+      // Search narrators (scoped to accessible books)
+      Database.sequelize.query(`SELECT value, count(*) AS numBooks FROM books b INNER JOIN libraryItems li ON b.id = li.mediaId AND li.mediaType = 'book' AND li.libraryId = :libraryId, json_each(b.narrators) WHERE ${jsonPreFilter('b.narrators')}json_valid(b.narrators) AND ${matchJsonValue}${rawBookCond} GROUP BY value LIMIT :limit OFFSET :offset;`, {
+        replacements: rawSearchReplacements,
         raw: true
       }),
-      // Search tags
-      Database.sequelize.query(`SELECT value, count(*) AS numItems FROM books b INNER JOIN libraryItems li ON b.id = li.mediaId AND li.mediaType = 'book' AND li.libraryId = :libraryId, json_each(b.tags) WHERE ${jsonPreFilter('b.tags')}json_valid(b.tags) AND ${matchJsonValue} GROUP BY value ORDER BY numItems DESC LIMIT :limit OFFSET :offset;`, {
-        replacements: {
-          libraryId: library.id,
-          limit,
-          offset
-        },
+      // Search tags (scoped to accessible books)
+      Database.sequelize.query(`SELECT value, count(*) AS numItems FROM books b INNER JOIN libraryItems li ON b.id = li.mediaId AND li.mediaType = 'book' AND li.libraryId = :libraryId, json_each(b.tags) WHERE ${jsonPreFilter('b.tags')}json_valid(b.tags) AND ${matchJsonValue}${rawBookCond} GROUP BY value ORDER BY numItems DESC LIMIT :limit OFFSET :offset;`, {
+        replacements: rawSearchReplacements,
         raw: true
       }),
-      // Search genres
-      Database.sequelize.query(`SELECT value, count(*) AS numItems FROM books b INNER JOIN libraryItems li ON b.id = li.mediaId AND li.mediaType = 'book' AND li.libraryId = :libraryId, json_each(b.genres) WHERE ${jsonPreFilter('b.genres')}json_valid(b.genres) AND ${matchJsonValue} GROUP BY value ORDER BY numItems DESC LIMIT :limit OFFSET :offset;`, {
-        replacements: {
-          libraryId: library.id,
-          limit,
-          offset
-        },
+      // Search genres (scoped to accessible books)
+      Database.sequelize.query(`SELECT value, count(*) AS numItems FROM books b INNER JOIN libraryItems li ON b.id = li.mediaId AND li.mediaType = 'book' AND li.libraryId = :libraryId, json_each(b.genres) WHERE ${jsonPreFilter('b.genres')}json_valid(b.genres) AND ${matchJsonValue}${rawBookCond} GROUP BY value ORDER BY numItems DESC LIMIT :limit OFFSET :offset;`, {
+        replacements: rawSearchReplacements,
         raw: true
       }),
       // Search series
@@ -1597,8 +1582,8 @@ module.exports = {
         limit,
         offset
       }),
-      // Search authors
-      authorFilters.search(library.id, textSearchQuery, limit, offset)
+      // Search authors (scoped to accessible books)
+      authorFilters.search(library.id, textSearchQuery, limit, offset, user)
     ])
 
     const itemMatches = []

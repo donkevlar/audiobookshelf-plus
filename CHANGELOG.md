@@ -23,6 +23,20 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.20] — 2026-12-09
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.20` (`donkevlar/audiobookshelf:2.38.0-epub3.20`)
+
+### Added
+- **Server-Side Parental Controls & Kid Profiles:** Centralized parental policy engine stored on `user.extraData.parentalControls` (preserving full upstream and third-party client compatibility with `type: 'user'`). Supports **Allowed Genres**, **Blocked Genres**, **Blocked Tags** (working alongside standard tag rules), per-book **Allow/Block overrides** (`PATCH /api/users/:id/parental-access`), **Account Settings Lock**, and a one-click **Apply Kid Preset** in Settings → Users.
+- **Server-Enforced Profile Switch PIN:** Users can set a 4–6 digit bcrypt-hashed Profile PIN (`PATCH /api/me/pin`, `POST /api/me/verify-pin`, or via Admin Users modal). Enforced server-side on `POST /auth/refresh` (with per-IP brute-force throttling) when switching into a PIN-protected profile or exiting a Kid Profile with `requirePinToSwitchOut` enabled, backed by a numeric PIN keypad in the Web and Mobile Profile Switchers.
+
+### Fixed
+- **Restricted User Metadata Leaks:** Scoped library search (narrators, tags, genres, authors), library `filterdata` dropdowns, series/author counts, and collection book filtering through the centralized parental policy engine so restricted and kid profiles never see adult authors, series, genres, tags, or narrators.
+
+---
+
 ## [v2.38.0+epub3.19] — 2026-12-09
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

@@ -1,7 +1,15 @@
 <template>
   <div id="page-wrapper" class="page p-6 overflow-y-auto relative" :class="streamLibraryItem ? 'streaming' : ''">
     <div class="w-full max-w-2xl mx-auto">
-      <h1 class="text-2xl">{{ $strings.HeaderAccount }}</h1>
+      <div class="flex items-center gap-3">
+        <h1 class="text-2xl">{{ $strings.HeaderAccount }}</h1>
+        <span
+          v-if="isKidProfile"
+          class="px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-yellow-400/20 text-yellow-300 border border-yellow-400/40"
+        >
+          Kid Profile
+        </span>
+      </div>
 
       <div class="my-4">
         <div class="flex -mx-2">
@@ -150,6 +158,69 @@
           </div>
         </div>
 
+        <div v-if="canManageProfilePin">
+          <div class="w-full h-px bg-white/10 my-4" />
+
+          <div class="bg-primary/25 border border-white/10 rounded-xl p-4 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h2 class="text-lg font-semibold text-white flex items-center gap-2">
+                  <span class="material-symbols text-xl text-yellow-400">lock</span>
+                  Profile Switch PIN
+                </h2>
+                <p class="text-xs text-gray-400">
+                  Protect switching into your profile (and unlocking Kid Profiles on shared devices) with a 4–6 digit PIN.
+                </p>
+              </div>
+              <span
+                class="px-2.5 py-0.5 rounded-full text-xs font-semibold"
+                :class="hasProfilePin ? 'bg-success/20 text-success border border-success/40' : 'bg-white/5 text-gray-400 border border-white/10'"
+              >
+                {{ hasProfilePin ? 'PIN Active' : 'No PIN Set' }}
+              </span>
+            </div>
+
+            <form class="space-y-3" @submit.prevent="saveProfilePin">
+              <div v-if="hasProfilePin && !userIsAdminOrUp" class="max-w-xs">
+                <ui-text-input-with-label
+                  v-model="currentProfilePin"
+                  type="password"
+                  label="Current PIN"
+                  placeholder="••••"
+                  :disabled="savingPin"
+                  @input="currentProfilePin = (currentProfilePin || '').replace(/\D+/g, '').slice(0, 6)"
+                />
+              </div>
+
+              <div class="flex flex-wrap items-end gap-3">
+                <div class="w-48">
+                  <ui-text-input-with-label
+                    v-model="newProfilePin"
+                    type="password"
+                    :label="hasProfilePin ? 'New PIN (4–6 digits)' : 'Set PIN (4–6 digits)'"
+                    placeholder="••••"
+                    :disabled="savingPin"
+                    @input="newProfilePin = (newProfilePin || '').replace(/\D+/g, '').slice(0, 6)"
+                  />
+                </div>
+                <div v-if="hasProfilePin || newProfilePin.length >= 4" class="flex items-center pb-2">
+                  <ui-toggle-switch v-model="requirePinOnSwitch" :disabled="savingPin" />
+                  <span class="ml-2 text-xs text-gray-200">Require PIN when switching into this profile</span>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                <ui-btn type="submit" small color="bg-success" :loading="savingPin" :disabled="!canSubmitPin">
+                  {{ hasProfilePin ? 'Update PIN Settings' : 'Save PIN' }}
+                </ui-btn>
+                <ui-btn v-if="hasProfilePin" type="button" small color="bg-error" :disabled="savingPin" @click="clearMyProfilePin">
+                  Remove PIN
+                </ui-btn>
+              </div>
+            </form>
+          </div>
+        </div>
+
         <div class="w-full h-px bg-white/10 my-4" />
 
         <p v-if="showChangePasswordForm" class="mb-4 text-lg">{{ $strings.HeaderChangePassword }}</p>
@@ -289,6 +360,10 @@ export default {
       brandingPresets: BRANDING_PRESETS,
       selectedColorScheme: null,
       savingTheme: false,
+      currentProfilePin: '',
+      newProfilePin: '',
+      requirePinOnSwitch: true,
+      savingPin: false,
       customThemeColors: {
         bg: '#373838',
         primary: '#232323',
@@ -321,6 +396,23 @@ export default {
     },
     isGuest() {
       return this.usertype === 'guest'
+    },
+    isKidProfile() {
+      return Boolean(this.user?.parentalControls?.enabled && this.user?.parentalControls?.isKidProfile)
+    },
+    hasProfilePin() {
+      return Boolean(this.user?.hasProfilePin)
+    },
+    canManageProfilePin() {
+      if (!this.user || this.isGuest) return false
+      if (this.user.isLocked && !this.userIsAdminOrUp) return false
+      return true
+    },
+    canSubmitPin() {
+      if (this.savingPin) return false
+      if (this.newProfilePin.length >= 4) return true
+      if (this.hasProfilePin && this.requirePinOnSwitch !== Boolean(this.user?.requirePinOnSwitch)) return true
+      return false
     },
     userIsAdminOrUp() {
       return this.$store.getters['user/getIsAdminOrUp']
@@ -494,6 +586,59 @@ export default {
     },
     openProfileSwitcher() {
       this.$store.commit('setShowProfileSwitcherModal', true)
+    },
+    async saveProfilePin() {
+      if (this.newProfilePin && !/^\d{4,6}$/.test(this.newProfilePin)) {
+        this.$toast.error('PIN must be 4 to 6 digits')
+        return
+      }
+      this.savingPin = true
+      try {
+        const payload = {
+          requirePinOnSwitch: this.requirePinOnSwitch
+        }
+        if (this.newProfilePin) {
+          payload.pin = this.newProfilePin
+        }
+        if (this.currentProfilePin) {
+          payload.currentPin = this.currentProfilePin
+        }
+        const res = await this.$axios.$patch('/api/me/pin', payload)
+        if (res?.user) {
+          this.$store.commit('user/setUser', res.user)
+          this.requirePinOnSwitch = Boolean(res.user.requirePinOnSwitch)
+        }
+        this.currentProfilePin = ''
+        this.newProfilePin = ''
+        this.$toast.success('Profile PIN settings saved')
+      } catch (error) {
+        console.error('Failed to save profile PIN', error)
+        this.$toast.error(error?.response?.data || 'Failed to save profile PIN')
+      } finally {
+        this.savingPin = false
+      }
+    },
+    async clearMyProfilePin() {
+      this.savingPin = true
+      try {
+        const payload = { clearPin: true }
+        if (this.currentProfilePin) {
+          payload.currentPin = this.currentProfilePin
+        }
+        const res = await this.$axios.$patch('/api/me/pin', payload)
+        if (res?.user) {
+          this.$store.commit('user/setUser', res.user)
+        }
+        this.currentProfilePin = ''
+        this.newProfilePin = ''
+        this.requirePinOnSwitch = true
+        this.$toast.success('Profile PIN removed')
+      } catch (error) {
+        console.error('Failed to remove profile PIN', error)
+        this.$toast.error(error?.response?.data || 'Failed to remove profile PIN')
+      } finally {
+        this.savingPin = false
+      }
     },
     logout(allDevices = false) {
       // Disconnect from socket
@@ -697,6 +842,7 @@ export default {
     this.selectedLanguage = this.$languageCodes.current
     this.ereaderDevices = this.$store.state.libraries.ereaderDevices || []
     this.loadUserThemeFromStore()
+    this.requirePinOnSwitch = this.user?.hasProfilePin ? Boolean(this.user?.requirePinOnSwitch) : true
     if (!this.isGuest) {
       this.loadAuthSessions()
     }

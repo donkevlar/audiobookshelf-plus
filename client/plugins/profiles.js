@@ -93,6 +93,8 @@ export function saveProfileSession(user, tokens = {}) {
     id: user.id,
     username: user.username,
     type: user.type || existing?.type || 'user',
+    isKidProfile: user.parentalControls !== undefined ? Boolean(user.parentalControls?.enabled && user.parentalControls?.isKidProfile) : Boolean(existing?.isKidProfile),
+    requirePinOnSwitch: user.requirePinOnSwitch !== undefined ? Boolean(user.requirePinOnSwitch) : Boolean(existing?.requirePinOnSwitch),
     accessToken: tokens.accessToken || user.accessToken || existing?.accessToken || null,
     refreshToken: tokens.refreshToken || user.refreshToken || existing?.refreshToken || null,
     lastUsedAt: Date.now()

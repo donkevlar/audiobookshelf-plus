@@ -227,17 +227,23 @@ export const actions = {
     }
     return true
   },
-  async switchProfile({ dispatch }, { refreshToken }) {
+  async switchProfile({ dispatch }, { refreshToken, pin = null }) {
     if (!refreshToken) {
       const err = new Error('Profile session requires sign-in')
       err.requiresReauth = true
       throw err
     }
 
+    const headers = {
+      'x-refresh-token': refreshToken,
+      'x-profile-switch': 'true'
+    }
+    if (pin) {
+      headers['x-profile-pin'] = String(pin).trim()
+    }
+
     const res = await this.$axios.$post('/auth/refresh', null, {
-      headers: {
-        'x-refresh-token': refreshToken
-      },
+      headers,
       _skipAuthInterceptor: true
     })
 

@@ -6,6 +6,7 @@ const Logger = require('../Logger')
 const SocketAuthority = require('../SocketAuthority')
 const { isNullOrNaN } = require('../utils')
 const TokenManager = require('../auth/TokenManager')
+const { getUserParentalControls, canUserAccessMedia } = require('../utils/parentalControls')
 
 class UserCache {
   constructor() {
@@ -574,6 +575,18 @@ class User extends Model {
   get canAccessEpub3ReadAlong() {
     return this.isActive && (this.isRoot || this.permissions?.epub3ReadAlong !== false)
   }
+  get parentalControls() {
+    return getUserParentalControls(this)
+  }
+  get isKidProfile() {
+    return this.parentalControls.enabled && this.parentalControls.isKidProfile
+  }
+  get hasProfilePin() {
+    return Boolean(this.extraData?.profilePinHash)
+  }
+  get requirePinOnSwitch() {
+    return this.hasProfilePin && this.extraData?.requirePinOnSwitch !== false
+  }
   /** @type {string|null} */
   get authOpenIDSub() {
     return this.extraData?.authOpenIDSub || null
@@ -638,7 +651,10 @@ class User extends Model {
       brandingColorScheme: this.extraData?.brandingColorScheme || null,
       bookRatings: { ...(this.extraData?.bookRatings || {}) },
       brandingCustomColors: this.extraData?.brandingCustomColors || null,
-      homeShelvesByLibrary: this.extraData?.homeShelvesByLibrary || {}
+      homeShelvesByLibrary: this.extraData?.homeShelvesByLibrary || {},
+      parentalControls: this.parentalControls,
+      hasProfilePin: this.hasProfilePin,
+      requirePinOnSwitch: this.requirePinOnSwitch
     }
     if (minimal) {
       delete json.mediaProgress
@@ -677,6 +693,17 @@ class User extends Model {
   }
 
   /**
+   * Check user can access a Book or Podcast media object (explicit, tags, and parentalControls).
+   *
+   * @param {object} media
+   * @param {string|null} [libraryItemId=null]
+   * @returns {boolean}
+   */
+  checkCanAccessMedia(media, libraryItemId = null) {
+    return canUserAccessMedia(this, media, libraryItemId)
+  }
+
+  /**
    * Check user can access library item
    *
    * @param {import('./LibraryItem')} libraryItem
@@ -685,11 +712,7 @@ class User extends Model {
   checkCanAccessLibraryItem(libraryItem) {
     if (!this.checkCanAccessLibrary(libraryItem.libraryId)) return false
 
-    const libraryItemExplicit = !!libraryItem.media.explicit || !!libraryItem.media.metadata?.explicit
-
-    if (libraryItemExplicit && !this.canAccessExplicitContent) return false
-
-    return this.checkCanAccessLibraryItemWithTags(libraryItem.media.tags)
+    return canUserAccessMedia(this, libraryItem.media, libraryItem.id)
   }
 
   /**

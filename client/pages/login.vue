@@ -50,6 +50,18 @@
                 :style="getAvatarStyle(profile.username)"
               >
                 <span class="text-xl font-bold text-white tracking-wide select-none">{{ getInitials(profile.username) }}</span>
+                <span
+                  v-if="profile.isKidProfile"
+                  class="absolute bottom-1 left-1/2 -translate-x-1/2 px-1 py-0.5 rounded bg-black/75 text-[8px] font-bold uppercase text-yellow-300 leading-none"
+                >
+                  KIDS
+                </span>
+                <span
+                  v-if="profile.requirePinOnSwitch"
+                  class="absolute top-1 left-1 w-4 h-4 rounded-full bg-black/65 text-white flex items-center justify-center"
+                >
+                  <span class="material-symbols text-[10px] leading-none">lock</span>
+                </span>
                 <div v-if="switchingProfileId === profile.id" class="absolute inset-0 rounded-lg bg-black/60 flex items-center justify-center">
                   <ui-loading-indicator />
                 </div>
@@ -57,6 +69,27 @@
               <span class="mt-1.5 text-xs font-medium text-gray-200 group-hover:text-white truncate max-w-[4.75rem]">{{ profile.username }}</span>
             </button>
           </div>
+
+          <!-- Inline PIN prompt for PIN-protected tiles on /login -->
+          <form v-if="pinPromptProfile" class="mt-4 pt-3 border-t border-white/10 text-center" @submit.prevent="submitLoginPin">
+            <p class="text-xs text-gray-300 mb-2">Enter PIN for <strong class="text-white">{{ pinPromptProfile.username }}</strong></p>
+            <div class="flex items-center justify-center gap-2">
+              <input
+                ref="loginPinInput"
+                v-model="loginPinValue"
+                type="password"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                maxlength="6"
+                placeholder="••••"
+                :disabled="processing"
+                class="w-32 text-center text-lg tracking-[0.4em] font-mono bg-primary border border-white/20 rounded-md px-2 py-1.5 text-white focus:outline-none focus:border-white/60"
+                @input="loginPinValue = (loginPinValue || '').replace(/\D+/g, '').slice(0, 6)"
+              />
+              <ui-btn type="submit" small color="bg-success" :disabled="processing || loginPinValue.length < 4">Unlock</ui-btn>
+              <ui-btn type="button" small color="bg-primary" :disabled="processing" @click="pinPromptProfile = null; loginPinValue = ''">Cancel</ui-btn>
+            </div>
+          </form>
         </div>
 
         <div class="bg-bg rounded-md shadow-lg border border-white/5 p-4">
@@ -132,7 +165,9 @@ export default {
       showNewAuthSystemMessage: false,
       showNewAuthSystemAdminMessage: false,
       savedProfiles: [],
-      switchingProfileId: null
+      switchingProfileId: null,
+      pinPromptProfile: null,
+      loginPinValue: ''
     }
   },
   watch: {
@@ -263,26 +298,53 @@ export default {
     loadSavedProfiles() {
       this.savedProfiles = getSavedProfiles().filter((p) => !!p.refreshToken)
     },
-    async quickSwitchProfile(profile) {
+    async quickSwitchProfile(profile, pin = null) {
       if (!profile?.refreshToken || this.processing) return
+      if (!pin && profile.requirePinOnSwitch) {
+        this.error = null
+        this.pinPromptProfile = profile
+        this.loginPinValue = ''
+        this.$nextTick(() => {
+          if (this.$refs.loginPinInput) this.$refs.loginPinInput.focus()
+        })
+        return
+      }
+
       this.error = null
       this.processing = true
       this.switchingProfileId = profile.id
       try {
+        const headers = {
+          'x-refresh-token': profile.refreshToken,
+          'x-profile-switch': 'true'
+        }
+        if (pin) {
+          headers['x-profile-pin'] = pin
+        }
         const res = await this.$axios.$post('/auth/refresh', null, {
-          headers: {
-            'x-refresh-token': profile.refreshToken
-          },
+          headers,
           _skipAuthInterceptor: true
         })
         if (res?.user) {
+          this.pinPromptProfile = null
+          this.loginPinValue = ''
           this.setUser(res)
         }
       } catch (err) {
         console.error('[login] Quick profile switch failed', err)
-        if (err?.response?.status === 401) {
+        const status = err?.response?.status
+        const code = err?.response?.data?.code
+        if (status === 403 && (code === 'PROFILE_PIN_REQUIRED' || code === 'INVALID_PROFILE_PIN')) {
+          this.pinPromptProfile = profile
+          this.loginPinValue = ''
+          this.error = code === 'INVALID_PROFILE_PIN' ? 'Incorrect PIN. Please try again.' : null
+          this.$nextTick(() => {
+            if (this.$refs.loginPinInput) this.$refs.loginPinInput.focus()
+          })
+        } else if (status === 401) {
           removeSavedProfile(profile.id)
           this.loadSavedProfiles()
+          this.pinPromptProfile = null
           this.username = profile.username
           this.error = `Session expired for ${profile.username}. Please sign in again.`
         } else {
@@ -292,6 +354,10 @@ export default {
         this.switchingProfileId = null
         this.processing = false
       }
+    },
+    async submitLoginPin() {
+      if (!this.pinPromptProfile || this.loginPinValue.length < 4) return
+      await this.quickSwitchProfile(this.pinPromptProfile, this.loginPinValue)
     },
     async submitForm() {
       this.error = null

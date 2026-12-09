@@ -109,7 +109,7 @@
               <ui-multi-select-dropdown v-model="newUser.librariesAccessible" :items="libraryItems" :label="$strings.LabelLibrariesAccessibleToUser" />
             </div>
 
-            <div class="flex items-cen~ter my-2 max-w-md">
+            <div class="flex items-center my-2 max-w-md">
               <div class="w-1/2">
                 <p>{{ $strings.LabelPermissionsAccessAllTags }}</p>
               </div>
@@ -124,6 +124,125 @@
                   <p class="px-3 font-semibold" id="selected-tags-not-accessible--permissions-toggle">{{ $strings.LabelInvert }}</p>
                   <ui-toggle-switch labeledBy="selected-tags-not-accessible--permissions-toggle" v-model="newUser.permissions.selectedTagsNotAccessible" />
                 </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Parental Controls & Kid Profile (non-admin / non-root users) -->
+          <div v-if="!isEditingRoot && newUser.type !== 'admin' && newUser.parentalControls" class="w-full border-b border-black-200 py-4 px-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <p class="text-lg font-semibold flex items-center gap-2">
+                  <span class="material-symbols text-xl text-yellow-400">family_restroom</span>
+                  Parental Controls / Kid Profile
+                </p>
+                <p class="text-xs text-gray-400">Restrict genres, block tags, lock account settings, and require a parent PIN to switch out.</p>
+              </div>
+              <ui-btn type="button" small color="bg-warning" @click="applyKidProfilePreset">
+                Apply Kid Preset
+              </ui-btn>
+            </div>
+
+            <div class="flex items-center my-2 max-w-md">
+              <div class="w-1/2">
+                <p id="pc-enabled-toggle">Enable Parental Controls</p>
+              </div>
+              <div class="w-1/2">
+                <ui-toggle-switch labeledBy="pc-enabled-toggle" v-model="newUser.parentalControls.enabled" />
+              </div>
+            </div>
+
+            <div class="flex items-center my-2 max-w-md">
+              <div class="w-1/2">
+                <p id="user-locked-toggle">Lock Account Settings</p>
+              </div>
+              <div class="w-1/2">
+                <ui-toggle-switch labeledBy="user-locked-toggle" v-model="newUser.isLocked" />
+              </div>
+            </div>
+
+            <template v-if="newUser.parentalControls.enabled">
+              <div class="flex items-center my-2 max-w-md">
+                <div class="w-1/2">
+                  <p id="pc-kid-badge-toggle">Mark as Kid Profile</p>
+                </div>
+                <div class="w-1/2">
+                  <ui-toggle-switch labeledBy="pc-kid-badge-toggle" v-model="newUser.parentalControls.isKidProfile" />
+                </div>
+              </div>
+
+              <div class="flex items-center my-2 max-w-md">
+                <div class="w-1/2">
+                  <p id="pc-pin-switch-out-toggle">Require Parent PIN to Switch Out</p>
+                </div>
+                <div class="w-1/2">
+                  <ui-toggle-switch labeledBy="pc-pin-switch-out-toggle" v-model="newUser.parentalControls.requirePinToSwitchOut" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+                <div>
+                  <ui-multi-select-dropdown v-model="newUser.parentalControls.allowedGenres" :items="genreItems" label="Allowed Genres (optional allow-list)" />
+                </div>
+                <div>
+                  <ui-multi-select-dropdown v-model="newUser.parentalControls.blockedGenres" :items="genreItems" label="Blocked Genres (always hidden)" />
+                </div>
+              </div>
+
+              <div class="mt-3">
+                <ui-multi-select-dropdown v-model="newUser.parentalControls.blockedTags" :items="itemTags" label="Blocked Tags (always hidden)" />
+              </div>
+
+              <div
+                v-if="newUser.parentalControls.allowedItemIds.length || newUser.parentalControls.blockedItemIds.length"
+                class="mt-3 flex items-center justify-between bg-primary/40 border border-white/10 rounded-md px-3 py-2 text-xs text-gray-300"
+              >
+                <span>
+                  Per-book overrides: {{ newUser.parentalControls.allowedItemIds.length }} allowed, {{ newUser.parentalControls.blockedItemIds.length }} blocked
+                </span>
+                <button type="button" class="text-yellow-300 hover:underline cursor-pointer" @click="clearParentalItemOverrides">
+                  Clear Overrides
+                </button>
+              </div>
+            </template>
+          </div>
+
+          <!-- Profile Switch PIN (for protecting adult/admin profiles) -->
+          <div v-if="newUser.type !== 'guest'" class="w-full border-b border-black-200 py-4 px-3">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <div>
+                <p class="text-base font-semibold flex items-center gap-2">
+                  <span class="material-symbols text-lg text-gray-200">pin</span>
+                  Profile Switch PIN
+                </p>
+                <p class="text-xs text-gray-400">
+                  {{ accountHasProfilePin && !clearProfilePin ? 'A 4–6 digit PIN is currently set for this profile.' : 'Optional 4–6 digit PIN required when switching into this profile (or exiting Kid Mode).' }}
+                </p>
+              </div>
+              <ui-btn
+                v-if="accountHasProfilePin && !clearProfilePin"
+                type="button"
+                small
+                color="bg-error"
+                @click="markClearProfilePin"
+              >
+                Remove PIN
+              </ui-btn>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center mt-2">
+              <div>
+                <ui-text-input-with-label
+                  v-model="profilePinInput"
+                  type="password"
+                  :label="accountHasProfilePin && !clearProfilePin ? 'New PIN (leave blank to keep)' : 'Set PIN (4–6 digits)'"
+                  placeholder="e.g. 1234"
+                  @input="profilePinInput = (profilePinInput || '').replace(/\D+/g, '').slice(0, 6)"
+                />
+              </div>
+              <div v-if="profilePinInput.length >= 4 || (accountHasProfilePin && !clearProfilePin)" class="flex items-center pt-4">
+                <p id="require-pin-switch-toggle" class="pr-3 text-xs font-semibold">Require PIN on Profile Switch</p>
+                <ui-toggle-switch labeledBy="require-pin-switch-toggle" v-model="newUser.requirePinOnSwitch" />
               </div>
             </div>
           </div>
@@ -155,8 +274,11 @@ export default {
       newUser: {},
       isNew: true,
       tags: [],
+      genres: [],
       loadingTags: false,
-      unlinkingFromOpenID: false
+      unlinkingFromOpenID: false,
+      profilePinInput: '',
+      clearProfilePin: false
     }
   },
   watch: {
@@ -216,6 +338,15 @@ export default {
         }
       })
     },
+    genreItems() {
+      return this.genres.map((g) => ({
+        text: g,
+        value: g
+      }))
+    },
+    accountHasProfilePin() {
+      return Boolean(this.account?.hasProfilePin)
+    },
     tagsSelectionText() {
       return this.newUser.permissions.selectedTagsNotAccessible ? this.$strings.LabelTagsNotAccessibleToUser : this.$strings.LabelTagsAccessibleToUser
     },
@@ -266,13 +397,59 @@ export default {
       this.$axios
         .$get(`/api/tags`)
         .then((res) => {
-          this.tags = res.tags
+          this.tags = res.tags || []
           this.loadingTags = false
         })
         .catch((error) => {
           console.error('Failed to load tags', error)
           this.loadingTags = false
         })
+    },
+    fetchAllGenres() {
+      this.$axios
+        .$get(`/api/genres`)
+        .then((res) => {
+          this.genres = res.genres || []
+        })
+        .catch((error) => {
+          console.error('Failed to load genres', error)
+        })
+    },
+    applyKidProfilePreset() {
+      this.newUser.type = 'user'
+      this.newUser.isLocked = true
+      this.newUser.permissions = {
+        ...this.newUser.permissions,
+        download: false,
+        update: false,
+        delete: false,
+        upload: false,
+        createEreader: false,
+        accessExplicitContent: false,
+        epub3ReadAlong: true
+      }
+      this.newUser.parentalControls = {
+        ...(this.newUser.parentalControls || {}),
+        enabled: true,
+        isKidProfile: true,
+        requirePinToSwitchOut: true,
+        allowedGenres: [...(this.newUser.parentalControls?.allowedGenres || [])],
+        blockedGenres: [...(this.newUser.parentalControls?.blockedGenres || [])],
+        blockedTags: [...(this.newUser.parentalControls?.blockedTags || [])],
+        allowedItemIds: [...(this.newUser.parentalControls?.allowedItemIds || [])],
+        blockedItemIds: [...(this.newUser.parentalControls?.blockedItemIds || [])]
+      }
+      this.$toast.info('Kid Profile preset applied — configure genres/libraries and click Submit to save')
+    },
+    clearParentalItemOverrides() {
+      if (!this.newUser.parentalControls) return
+      this.newUser.parentalControls.allowedItemIds = []
+      this.newUser.parentalControls.blockedItemIds = []
+    },
+    markClearProfilePin() {
+      this.clearProfilePin = true
+      this.profilePinInput = ''
+      this.newUser.requirePinOnSwitch = false
     },
     accessAllLibrariesToggled(val) {
       if (!val && !this.newUser.librariesAccessible.length) {
@@ -294,6 +471,10 @@ export default {
         this.$toast.error(this.$strings.ToastNewUserTagError)
         return
       }
+      if (this.profilePinInput && !/^\d{4,6}$/.test(this.profilePinInput)) {
+        this.$toast.error('Profile PIN must be 4 to 6 digits')
+        return
+      }
 
       if (this.isNew) {
         this.submitCreateAccount()
@@ -307,6 +488,14 @@ export default {
         delete account.password
       }
       if (account.type === 'root' && !account.isActive) return
+      if (this.clearProfilePin) {
+        account.clearProfilePin = true
+      } else if (this.profilePinInput) {
+        account.profilePin = this.profilePinInput
+      }
+      if (account.type === 'root' || account.type === 'admin') {
+        delete account.parentalControls
+      }
 
       this.processing = true
       this.$axios
@@ -341,6 +530,12 @@ export default {
       }
 
       var account = { ...this.newUser }
+      if (this.profilePinInput) {
+        account.profilePin = this.profilePinInput
+      }
+      if (account.type === 'admin') {
+        delete account.parentalControls
+      }
       this.processing = true
       this.$axios
         .$post('/api/users', account)
@@ -376,21 +571,47 @@ export default {
     },
     init() {
       this.fetchAllTags()
+      this.fetchAllGenres()
       this.isNew = !this.account
+      this.profilePinInput = ''
+      this.clearProfilePin = false
+
+      const defaultPc = {
+        enabled: false,
+        isKidProfile: false,
+        allowedGenres: [],
+        blockedGenres: [],
+        blockedTags: [],
+        allowedItemIds: [],
+        blockedItemIds: [],
+        requirePinToSwitchOut: false
+      }
 
       if (this.account) {
+        const pc = this.account.parentalControls || {}
         this.newUser = {
           username: this.account.username,
           email: this.account.email,
           password: this.account.password,
           type: this.account.type,
           isActive: this.account.isActive,
+          isLocked: !!this.account.isLocked,
+          requirePinOnSwitch: this.account.requirePinOnSwitch !== false,
           permissions: {
             ...this.account.permissions,
             epub3ReadAlong: this.account.permissions?.epub3ReadAlong !== false
           },
           librariesAccessible: [...(this.account.librariesAccessible || [])],
-          itemTagsSelected: [...(this.account.itemTagsSelected || [])]
+          itemTagsSelected: [...(this.account.itemTagsSelected || [])],
+          parentalControls: {
+            ...defaultPc,
+            ...pc,
+            allowedGenres: [...(pc.allowedGenres || [])],
+            blockedGenres: [...(pc.blockedGenres || [])],
+            blockedTags: [...(pc.blockedTags || [])],
+            allowedItemIds: [...(pc.allowedItemIds || [])],
+            blockedItemIds: [...(pc.blockedItemIds || [])]
+          }
         }
       } else {
         this.newUser = {
@@ -399,6 +620,8 @@ export default {
           password: null,
           type: 'user',
           isActive: true,
+          isLocked: false,
+          requirePinOnSwitch: true,
           permissions: {
             download: true,
             update: false,
@@ -412,7 +635,8 @@ export default {
             epub3ReadAlong: true
           },
           librariesAccessible: [],
-          itemTagsSelected: []
+          itemTagsSelected: [],
+          parentalControls: { ...defaultPc }
         }
       }
     }

@@ -8,6 +8,7 @@ const SocketAuthority = require('../SocketAuthority')
 const libraryHelpers = require('../utils/libraryHelpers')
 const libraryItemsBookFilters = require('../utils/queries/libraryItemsBookFilters')
 const libraryItemFilters = require('../utils/queries/libraryItemFilters')
+const { buildMediaRestrictionSql } = require('../utils/parentalControls')
 const seriesFilters = require('../utils/queries/seriesFilters')
 const fileUtils = require('../utils/fileUtils')
 const { createNewSortInstance } = require('../libs/fastSort')
@@ -351,7 +352,7 @@ class LibraryController {
   async findOne(req, res) {
     const includeArray = (req.query.include || '').split(',')
     if (includeArray.includes('filterdata')) {
-      const filterdata = await libraryFilters.getFilterData(req.library.mediaType, req.library.id)
+      const filterdata = await libraryFilters.getFilterData(req.library.mediaType, req.library.id, req.user)
 
       return res.json({
         filterdata,
@@ -1148,7 +1149,7 @@ class LibraryController {
    * @param {Response} res
    */
   async getLibraryFilterData(req, res) {
-    const filterData = await libraryFilters.getFilterData(req.library.mediaType, req.library.id)
+    const filterData = await libraryFilters.getFilterData(req.library.mediaType, req.library.id, req.user)
     res.json(filterData)
   }
 
@@ -1329,28 +1330,15 @@ class LibraryController {
       order = [[Sequelize.literal('numBooks'), direction]]
     }
 
-    const { bookWhere, replacements } = libraryItemsBookFilters.getUserPermissionBookWhereQuery(req.user)
-    const hasBookRestrictions = bookWhere.length > 0
+    const { sql: bookRestrictionSql, replacements } = buildMediaRestrictionSql(req.user, { mediaAlias: 'b', mediaType: 'book' })
+    const hasBookRestrictions = Boolean(bookRestrictionSql)
 
     // Compute numBooks directly in SQL instead of joining and loading every book row into JS
     let numBooksSubquery = `(SELECT COUNT(*) FROM bookAuthors ba WHERE ba.authorId = author.id)`
     let existsBookSubquery = `EXISTS (SELECT 1 FROM bookAuthors ba WHERE ba.authorId = author.id)`
     if (hasBookRestrictions) {
-      let bookCond = ''
-      if (!req.user.canAccessExplicitContent) {
-        bookCond += ' AND b.explicit = 0'
-      }
-      if (!req.user.permissions?.accessAllTags && !req.user.permissions?.selectedTagsNotAccessible && !req.user.permissions?.itemTagsSelected?.length) {
-        bookCond += ' AND 0'
-      } else if (!req.user.permissions?.accessAllTags && req.user.permissions?.itemTagsSelected?.length) {
-        if (req.user.permissions.selectedTagsNotAccessible) {
-          bookCond += ' AND (b.tags IS NULL OR NOT json_valid(b.tags) OR NOT EXISTS (SELECT 1 FROM json_each(b.tags) WHERE json_each.value IN (:userTagsSelected)))'
-        } else {
-          bookCond += ' AND (json_valid(b.tags) AND EXISTS (SELECT 1 FROM json_each(b.tags) WHERE json_each.value IN (:userTagsSelected)))'
-        }
-      }
-      numBooksSubquery = `(SELECT COUNT(*) FROM bookAuthors ba INNER JOIN books b ON b.id = ba.bookId WHERE ba.authorId = author.id${bookCond})`
-      existsBookSubquery = `EXISTS (SELECT 1 FROM bookAuthors ba INNER JOIN books b ON b.id = ba.bookId WHERE ba.authorId = author.id${bookCond})`
+      numBooksSubquery = `(SELECT COUNT(*) FROM bookAuthors ba INNER JOIN books b ON b.id = ba.bookId WHERE ba.authorId = author.id AND ${bookRestrictionSql})`
+      existsBookSubquery = `EXISTS (SELECT 1 FROM bookAuthors ba INNER JOIN books b ON b.id = ba.bookId WHERE ba.authorId = author.id AND ${bookRestrictionSql})`
     }
 
     const authorWhere = [{ libraryId: req.library.id }]

@@ -12,9 +12,18 @@
         </tr>
         <tr v-for="user in users" :key="user.id" class="cursor-pointer" :class="user.isActive ? '' : 'bg-error/10!'" @click="$router.push(`/config/users/${user.id}`)">
           <td>
-            <div class="flex items-center">
+            <div class="flex items-center gap-1.5">
               <widgets-online-indicator :value="!!usersOnline[user.id]" />
-              <p class="pl-2 truncate">{{ user.username }}</p>
+              <p class="pl-1 truncate">{{ user.username }}</p>
+              <span
+                v-if="user.parentalControls?.enabled && user.parentalControls?.isKidProfile"
+                class="px-1.5 py-0.5 rounded bg-yellow-400/20 text-yellow-300 border border-yellow-400/40 text-[10px] font-bold uppercase tracking-wider leading-none shrink-0"
+              >
+                KIDS
+              </span>
+              <ui-tooltip v-if="user.hasProfilePin" direction="top" text="Profile PIN enabled" class="inline-flex shrink-0">
+                <span class="material-symbols text-sm text-gray-300">lock</span>
+              </ui-tooltip>
             </div>
           </td>
           <td class="text-sm">{{ user.type }}</td>

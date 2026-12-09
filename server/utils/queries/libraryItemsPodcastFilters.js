@@ -3,6 +3,7 @@ const Database = require('../../Database')
 const Logger = require('../../Logger')
 const { profile } = require('../../utils/profiler')
 const stringifySequelizeQuery = require('../stringifySequelizeQuery')
+const { buildMediaRestrictionSql } = require('../parentalControls')
 
 const countCache = new Map()
 
@@ -14,27 +15,11 @@ module.exports = {
    */
   getUserPermissionPodcastWhereQuery(user) {
     const podcastWhere = []
-    const replacements = {}
-    if (!user.canAccessExplicitContent) {
-      podcastWhere.push({
-        explicit: false
-      })
-    }
+    if (!user) return { podcastWhere, replacements: {} }
 
-    if (!user.permissions?.accessAllTags && !user.permissions?.selectedTagsNotAccessible && !user.permissions?.itemTagsSelected?.length) {
-      // Empty allow-list: the per-item check denies every item. An empty block-list denies nothing.
-      podcastWhere.push(Sequelize.where(Sequelize.literal('1'), 0))
-    } else if (!user.permissions?.accessAllTags && user.permissions?.itemTagsSelected?.length) {
-      replacements['userTagsSelected'] = user.permissions.itemTagsSelected
-      if (user.permissions.selectedTagsNotAccessible) {
-        podcastWhere.push(Sequelize.where(Sequelize.literal(`(SELECT count(*) FROM json_each(tags) WHERE json_valid(tags) AND json_each.value IN (:userTagsSelected))`), 0))
-      } else {
-        podcastWhere.push(
-          Sequelize.where(Sequelize.literal(`(SELECT count(*) FROM json_each(tags) WHERE json_valid(tags) AND json_each.value IN (:userTagsSelected))`), {
-            [Sequelize.Op.gte]: 1
-          })
-        )
-      }
+    const { sql, replacements } = buildMediaRestrictionSql(user, { mediaAlias: 'podcast', mediaType: 'podcast' })
+    if (sql) {
+      podcastWhere.push(Sequelize.literal(sql))
     }
 
     return {

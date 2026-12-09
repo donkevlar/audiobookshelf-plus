@@ -11,6 +11,7 @@ const OidcAuthStrategy = require('./auth/OidcAuthStrategy')
 
 const RateLimiterFactory = require('./utils/rateLimiterFactory')
 const { escapeRegExp } = require('./utils')
+const { verifyPin, isPinRateLimited, recordPinFailure, clearPinFailures } = require('./utils/parentalControls')
 
 /**
  * @class Class for handling all the authentication related functionality.
@@ -345,6 +346,12 @@ class Auth {
         return res.status(401).json({ error: 'No refresh token provided' })
       }
 
+      // Enforce server-side Profile Switch PIN before rotating tokens
+      const pinCheck = await this.checkProfileSwitchPin(req, refreshToken)
+      if (pinCheck.blocked) {
+        return res.status(pinCheck.status).json(pinCheck.body)
+      }
+
       Logger.debug(`[Auth] refreshing token. shouldReturnRefreshToken: ${shouldReturnRefreshToken}`)
 
       const refreshResponse = await this.tokenManager.handleRefreshToken(refreshToken, req, res)
@@ -530,6 +537,131 @@ class Auth {
         }
       })
     })
+  }
+
+  /**
+   * Resolve the currently active user making a profile-switch request (from Bearer token or cookie).
+   * @param {Request} req
+   * @returns {Promise<import('./models/User')|null>}
+   */
+  async resolveSwitchingFromUser(req) {
+    try {
+      const authHeader = req.headers.authorization || ''
+      if (authHeader.startsWith('Bearer ')) {
+        const decoded = TokenManager.validateAccessToken(authHeader.slice(7).trim())
+        if (decoded?.userId) {
+          const user = await Database.userModel.getUserByIdOrOldId(decoded.userId)
+          if (user) return user
+        }
+      }
+      if (req.cookies?.refresh_token) {
+        const decoded = TokenManager.validateAccessToken(req.cookies.refresh_token)
+        if (decoded?.userId) {
+          const user = await Database.userModel.getUserByIdOrOldId(decoded.userId)
+          if (user) return user
+        }
+      }
+    } catch {
+      // Ignore malformed current session hints
+    }
+    return null
+  }
+
+  /**
+   * Enforce profile switch PIN on POST /auth/refresh when switching profiles.
+   * Normal same-user token refresh never requires a PIN.
+   *
+   * @param {Request} req
+   * @param {string} targetRefreshToken
+   * @returns {Promise<{ blocked: boolean, status?: number, body?: object }>}
+   */
+  async checkProfileSwitchPin(req, targetRefreshToken) {
+    const targetDecoded = TokenManager.validateAccessToken(targetRefreshToken)
+    if (!targetDecoded?.userId) return { blocked: false }
+
+    const targetUser = await Database.userModel.getUserByIdOrOldId(targetDecoded.userId)
+    if (!targetUser) return { blocked: false }
+
+    const isExplicitSwitch = req.headers['x-profile-switch'] === 'true'
+    const fromUser = await this.resolveSwitchingFromUser(req)
+    const isDifferentUser = Boolean(fromUser && fromUser.id !== targetUser.id)
+
+    if (!isExplicitSwitch && !isDifferentUser) {
+      return { blocked: false }
+    }
+
+    const targetRequiresPin = targetUser.requirePinOnSwitch
+    const fromRequiresPin = Boolean(isDifferentUser && fromUser.parentalControls?.enabled && fromUser.parentalControls?.requirePinToSwitchOut)
+
+    if (!targetRequiresPin && !fromRequiresPin) {
+      return { blocked: false }
+    }
+
+    // Collect valid PIN hashes to verify against
+    const candidateHashes = []
+    if (targetRequiresPin && targetUser.extraData?.profilePinHash) {
+      candidateHashes.push(targetUser.extraData.profilePinHash)
+    } else if (fromRequiresPin) {
+      if (targetUser.extraData?.profilePinHash) {
+        candidateHashes.push(targetUser.extraData.profilePinHash)
+      }
+      const admins = await Database.userModel.findAll({
+        where: {
+          type: ['root', 'admin'],
+          isActive: true
+        }
+      })
+      for (const admin of admins) {
+        if (admin.extraData?.profilePinHash) {
+          candidateHashes.push(admin.extraData.profilePinHash)
+        }
+      }
+      // If kid profile has requirePinToSwitchOut enabled but no parent/target PIN exists yet, do not lock out the device
+      if (!candidateHashes.length) {
+        return { blocked: false }
+      }
+    }
+
+    const clientKey = `${req.ip || 'unknown'}:${targetUser.id}`
+    if (isPinRateLimited(clientKey)) {
+      return {
+        blocked: true,
+        status: 429,
+        body: { error: 'Too many failed PIN attempts. Please wait a few minutes.', code: 'PIN_RATE_LIMITED' }
+      }
+    }
+
+    const providedPin = typeof req.headers['x-profile-pin'] === 'string' ? req.headers['x-profile-pin'].trim() : ''
+    if (!providedPin) {
+      return {
+        blocked: true,
+        status: 403,
+        body: {
+          error: 'Profile PIN required',
+          code: 'PROFILE_PIN_REQUIRED',
+          pinOwner: targetRequiresPin ? targetUser.username : 'Parent'
+        }
+      }
+    }
+
+    for (const hash of candidateHashes) {
+      if (await verifyPin(providedPin, hash)) {
+        clearPinFailures(clientKey)
+        return { blocked: false }
+      }
+    }
+
+    recordPinFailure(clientKey)
+    Logger.warn(`[Auth] Invalid profile switch PIN attempt for target user "${targetUser.username}"`)
+    return {
+      blocked: true,
+      status: 403,
+      body: {
+        error: 'Invalid PIN',
+        code: 'INVALID_PROFILE_PIN',
+        pinOwner: targetRequiresPin ? targetUser.username : 'Parent'
+      }
+    }
   }
   // #endregion
 }

@@ -5,6 +5,7 @@ const libraryItemsBookFilters = require('./libraryItemsBookFilters')
 const libraryItemsPodcastFilters = require('./libraryItemsPodcastFilters')
 const { createNewSortInstance } = require('../../libs/fastSort')
 const { profile } = require('../../utils/profiler')
+const { buildMediaRestrictionSql, hasAnyContentRestrictions } = require('../parentalControls')
 const naturalSort = createNewSortInstance({
   comparer: new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare
 })
@@ -234,22 +235,11 @@ module.exports = {
       )
     }
 
-    // Handle user permissions to only include series with at least 1 book
-    // TODO: Simplify to a single query
-    if (userPermissionBookWhere.bookWhere.length) {
-      let attrQuery = 'SELECT count(*) FROM books b, bookSeries bs WHERE bs.seriesId = series.id AND bs.bookId = b.id'
-      if (!user.canAccessExplicitContent) {
-        attrQuery += ' AND b.explicit = 0'
-      }
-      if (!user.permissions?.accessAllTags && !user.permissions?.selectedTagsNotAccessible && !user.permissions?.itemTagsSelected?.length) {
-        attrQuery += ' AND 0'
-      } else if (!user.permissions?.accessAllTags && user.permissions?.itemTagsSelected?.length) {
-        if (user.permissions.selectedTagsNotAccessible) {
-          attrQuery += ' AND (SELECT count(*) FROM json_each(tags) WHERE json_valid(tags) AND json_each.value IN (:userTagsSelected)) = 0'
-        } else {
-          attrQuery += ' AND (SELECT count(*) FROM json_each(tags) WHERE json_valid(tags) AND json_each.value IN (:userTagsSelected)) > 0'
-        }
-      }
+    // Handle user permissions to only include series with at least 1 accessible book
+    const bookRestriction = buildMediaRestrictionSql(user, { mediaAlias: 'b', mediaType: 'book' })
+    if (bookRestriction.sql) {
+      const attrQuery = `SELECT count(*) FROM books b INNER JOIN bookSeries bs ON bs.bookId = b.id WHERE bs.seriesId = series.id AND ${bookRestriction.sql}`
+      Object.assign(userPermissionBookWhere.replacements, bookRestriction.replacements)
       seriesWhere.push(
         Sequelize.where(Sequelize.literal(`(${attrQuery})`), {
           [Sequelize.Op.gt]: 0
@@ -447,7 +437,133 @@ module.exports = {
    * @param {string} libraryId
    * @returns {Promise<object>}
    */
-  async getFilterData(mediaType, libraryId) {
+  /**
+   * Get user-scoped filter data when the user has content restrictions (explicit, tags, or parentalControls)
+   * so restricted/kid profiles never see adult authors, series, tags, genres, or narrators in dropdowns.
+   *
+   * @param {string} mediaType
+   * @param {string} libraryId
+   * @param {import('../../models/User')} user
+   */
+  async getRestrictedFilterData(mediaType, libraryId, user) {
+    const data = {
+      authors: [],
+      genres: new Set(),
+      tags: new Set(),
+      series: [],
+      narrators: new Set(),
+      languages: new Set(),
+      publishers: new Set(),
+      publishedDecades: new Set(),
+      bookCount: 0,
+      authorCount: 0,
+      seriesCount: 0,
+      podcastCount: 0,
+      numIssues: 0
+    }
+
+    const parseJsonArray = (val) => {
+      if (!val || val === '[]') return null
+      if (Array.isArray(val)) return val
+      try {
+        const parsed = JSON.parse(val)
+        return Array.isArray(parsed) ? parsed : null
+      } catch {
+        return null
+      }
+    }
+
+    if (mediaType === 'podcast') {
+      const restriction = buildMediaRestrictionSql(user, { mediaAlias: 'p', mediaType: 'podcast', libraryItemIdExpr: 'li.id' })
+      const whereCond = restriction.sql ? ` AND ${restriction.sql}` : ''
+      const [podcasts] = await Database.sequelize.query(
+        `SELECT p.tags, p.genres, p.language, li.isMissing, li.isInvalid
+         FROM libraryItems li
+         INNER JOIN podcasts p ON p.id = li.mediaId
+         WHERE li.libraryId = :libraryId AND li.mediaType = 'podcast'${whereCond}`,
+        {
+          replacements: { ...restriction.replacements, libraryId },
+          raw: true
+        }
+      )
+      data.podcastCount = podcasts.length
+      for (const podcast of podcasts) {
+        if (podcast.isMissing || podcast.isInvalid) data.numIssues++
+        const tags = parseJsonArray(podcast.tags)
+        if (tags?.length) tags.forEach((t) => data.tags.add(t))
+        const genres = parseJsonArray(podcast.genres)
+        if (genres?.length) genres.forEach((g) => data.genres.add(g))
+        if (podcast.language) data.languages.add(podcast.language)
+      }
+    } else {
+      const restriction = buildMediaRestrictionSql(user, { mediaAlias: 'b', mediaType: 'book', libraryItemIdExpr: 'li.id' })
+      const whereCond = restriction.sql ? ` AND ${restriction.sql}` : ''
+      const replacements = { ...restriction.replacements, libraryId }
+      const [[books], [seriesRows], [authorRows]] = await Promise.all([
+        Database.sequelize.query(
+          `SELECT b.tags, b.genres, b.publisher, b.publishedYear, b.narrators, b.language, li.isMissing, li.isInvalid
+           FROM libraryItems li
+           INNER JOIN books b ON b.id = li.mediaId
+           WHERE li.libraryId = :libraryId AND li.mediaType = 'book'${whereCond}`,
+          { replacements, raw: true }
+        ),
+        Database.sequelize.query(
+          `SELECT DISTINCT s.id, s.name
+           FROM series s
+           INNER JOIN bookSeries bs ON bs.seriesId = s.id
+           INNER JOIN books b ON b.id = bs.bookId
+           INNER JOIN libraryItems li ON li.mediaId = b.id AND li.mediaType = 'book' AND li.libraryId = :libraryId
+           WHERE s.libraryId = :libraryId${whereCond}`,
+          { replacements, raw: true }
+        ),
+        Database.sequelize.query(
+          `SELECT DISTINCT a.id, a.name
+           FROM authors a
+           INNER JOIN bookAuthors ba ON ba.authorId = a.id
+           INNER JOIN books b ON b.id = ba.bookId
+           INNER JOIN libraryItems li ON li.mediaId = b.id AND li.mediaType = 'book' AND li.libraryId = :libraryId
+           WHERE a.libraryId = :libraryId${whereCond}`,
+          { replacements, raw: true }
+        )
+      ])
+      data.bookCount = books.length
+      data.seriesCount = seriesRows.length
+      data.authorCount = authorRows.length
+      for (const book of books) {
+        if (book.isMissing || book.isInvalid) data.numIssues++
+        const tags = parseJsonArray(book.tags)
+        if (tags?.length) tags.forEach((t) => data.tags.add(t))
+        const genres = parseJsonArray(book.genres)
+        if (genres?.length) genres.forEach((g) => data.genres.add(g))
+        const narrators = parseJsonArray(book.narrators)
+        if (narrators?.length) narrators.forEach((n) => data.narrators.add(n))
+        if (book.publisher) data.publishers.add(book.publisher)
+        if (book.publishedYear && !isNaN(book.publishedYear) && book.publishedYear > 0 && book.publishedYear < 3000) {
+          data.publishedDecades.add((Math.floor(book.publishedYear / 10) * 10).toString())
+        }
+        if (book.language) data.languages.add(book.language)
+      }
+      for (const s of seriesRows) data.series.push({ id: s.id, name: s.name || 'No Title' })
+      for (const a of authorRows) data.authors.push({ id: a.id, name: a.name })
+    }
+
+    data.authors = naturalSort(data.authors).asc((au) => au.name)
+    data.genres = naturalSort([...data.genres]).asc()
+    data.tags = naturalSort([...data.tags]).asc()
+    data.series = naturalSort(data.series).asc((se) => se.name)
+    data.narrators = naturalSort([...data.narrators]).asc()
+    data.publishers = naturalSort([...data.publishers]).asc()
+    data.publishedDecades = naturalSort([...data.publishedDecades]).asc()
+    data.languages = naturalSort([...data.languages]).asc()
+    data.loadedAt = Date.now()
+    return data
+  },
+
+  async getFilterData(mediaType, libraryId, user = null) {
+    if (user && hasAnyContentRestrictions(user)) {
+      return this.getRestrictedFilterData(mediaType, libraryId, user)
+    }
+
     const cachedFilterData = Database.libraryFilterData[libraryId]
     if (cachedFilterData) {
       const cacheElapsed = Date.now() - cachedFilterData.loadedAt

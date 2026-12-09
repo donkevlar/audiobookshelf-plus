@@ -6,6 +6,23 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.20',
+    version: '2.38.0+epub3.20',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-09T15:00:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Added
+- **Parental Controls & Kid Profiles:** Added a one-click Kid Profile preset in Settings → Users with genre allow/block lists, blocked tags, per-book allow/block overrides, and locked account settings.
+- **Server-Enforced Profile Switch PIN:** Protect adult/admin profiles and lock Kid Profiles with a 4–6 digit PIN enforced directly on the server when switching profiles.
+
+### Fixed
+- **Search & Filter Leaks:** Restricted and kid profiles now receive fully scoped search results (authors, narrators, tags, genres) and library filter dropdowns.`
+  },
+  {
     name: 'v2.38.0+epub3.19',
     version: '2.38.0+epub3.19',
     isFork: true,

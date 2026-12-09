@@ -1,5 +1,6 @@
 const Sequelize = require('sequelize')
 const Database = require('../../Database')
+const { buildMediaRestrictionSql } = require('../parentalControls')
 
 module.exports = {
   /**
@@ -51,29 +52,42 @@ module.exports = {
   },
 
   /**
-   * Search authors
+   * Search authors (scoped to books accessible by user when user has restrictions)
    *
    * @param {string} libraryId
    * @param {Database.TextQuery} query
    * @param {number} limit
    * @param {number} offset
+   * @param {import('../../models/User')|null} [user=null]
    * @returns {Promise<Object[]>} oldAuthor with numBooks
    */
-  async search(libraryId, query, limit, offset) {
+  async search(libraryId, query, limit, offset, user = null) {
     const matchAuthor = query.matchExpression('name')
+    const restriction = user ? buildMediaRestrictionSql(user, { mediaAlias: 'b', mediaType: 'book' }) : { sql: null, replacements: {} }
+
+    const whereClauses = [Sequelize.literal(matchAuthor), { libraryId }]
+    let numBooksSql = '(SELECT count(*) FROM bookAuthors ba WHERE ba.authorId = author.id)'
+    if (restriction.sql) {
+      numBooksSql = `(SELECT count(*) FROM bookAuthors ba INNER JOIN books b ON b.id = ba.bookId WHERE ba.authorId = author.id AND ${restriction.sql})`
+      if (!user.isAdminOrUp) {
+        whereClauses.push(Sequelize.literal(`EXISTS (SELECT 1 FROM bookAuthors ba INNER JOIN books b ON b.id = ba.bookId WHERE ba.authorId = author.id AND ${restriction.sql})`))
+      }
+    }
+
     const authors = await Database.authorModel.findAll({
       where: {
-        [Sequelize.Op.and]: [Sequelize.literal(matchAuthor), { libraryId }]
+        [Sequelize.Op.and]: whereClauses
       },
       attributes: {
-        include: [[Sequelize.literal('(SELECT count(*) FROM bookAuthors ba WHERE ba.authorId = author.id)'), 'numBooks']]
+        include: [[Sequelize.literal(numBooksSql), 'numBooks']]
       },
+      replacements: restriction.replacements,
       limit,
       offset
     })
     const authorMatches = []
     for (const author of authors) {
-      const oldAuthor = author.toOldJSONExpanded(author.dataValues.numBooks)
+      const oldAuthor = author.toOldJSONExpanded(Number(author.dataValues.numBooks) || 0)
       authorMatches.push(oldAuthor)
     }
     return authorMatches
