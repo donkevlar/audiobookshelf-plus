@@ -517,7 +517,8 @@ class CollectionController {
             mediaType: 'book'
           }
         })
-        targetBookIds = items.map((i) => i.mediaId)
+        const mediaIdByItemId = new Map(items.map((i) => [i.id, i.mediaId]))
+        targetBookIds = selectedIds.map((id) => mediaIdByItemId.get(id)).filter(Boolean)
       }
     } else {
       const evalRes = await evaluateSmartCollection(Database, library.id, smartConfig, { maxExternalLookups: 40 })

@@ -23,6 +23,16 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.24] — 2026-12-09
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.24` (`donkevlar/audiobookshelf:2.38.0-epub3.24`)
+
+### Added
+- **Smart Collection Sorting:** Sort Smart Collections by **Title**, **Series (Name & #)**, **Author**, **Published Year**, **Date Added**, **Duration**, or **Server Rating** in Ascending or Descending order. Reorders persisted `collectionBooks.order` on every save/sync (so Web, Mobile, and Android Auto all reflect the sorted order), live-sorts the Preview checklist, displays series badges (`Series #N`) in the preview, and shows the active sort badge on the collection page.
+
+---
+
 ## [v2.38.0+epub3.23] — 2026-12-09
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

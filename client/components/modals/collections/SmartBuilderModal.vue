@@ -51,7 +51,7 @@
       <!-- Kid Preset Options -->
       <div v-if="config.preset === 'kids'" class="bg-primary/25 border border-yellow-400/25 rounded-lg p-4 mb-4 space-y-3">
         <p class="text-xs text-gray-200">
-          Automatically matches non-explicit books with <strong>Children's, Juvenile, Middle Grade, Picture Book, Fairy Tale, or Ages 0–12</strong> subjects and excludes explicit, horror, erotica, true crime, and adult genres/tags.
+          Automatically matches non-explicit books with <strong>Children's, Juvenile, Middle Grade, Picture Book, or Ages 0–12</strong> subjects and excludes explicit, horror, dark fantasy, crime, murder, thriller, erotica, and adult genres/tags.
         </p>
 
         <div class="flex flex-wrap items-center gap-5">
@@ -116,15 +116,35 @@
         </div>
       </div>
 
-      <!-- Sync Settings -->
-      <div class="flex flex-wrap items-center justify-between gap-3 bg-primary/20 border border-white/10 rounded-lg px-4 py-3 mb-4">
-        <div class="flex items-center gap-2">
-          <ui-toggle-switch v-model="config.autoSyncOnScan" />
-          <span class="text-xs text-white font-medium">Auto-sync after library scans</span>
+      <!-- Sync & Sort Settings -->
+      <div class="bg-primary/20 border border-white/10 rounded-lg px-4 py-3 mb-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <ui-toggle-switch v-model="config.autoSyncOnScan" />
+            <span class="text-xs text-white font-medium">Auto-sync after library scans</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-gray-300">Sync mode:</span>
+            <ui-dropdown v-model="config.syncMode" :items="syncModeItems" small class="w-48" />
+          </div>
         </div>
-        <div class="flex items-center gap-2">
-          <span class="text-xs text-gray-300">Sync mode:</span>
-          <ui-dropdown v-model="config.syncMode" :items="syncModeItems" small class="w-48" />
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols text-base text-yellow-400">sort</span>
+            <span class="text-xs text-white font-medium">Sort collection books by:</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <ui-dropdown v-model="config.sortBy" :items="sortByItems" small class="w-48" />
+            <button
+              type="button"
+              class="h-9 px-3 rounded-md border border-white/15 bg-primary hover:bg-white/10 text-xs text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+              :title="config.sortDesc ? 'Descending (Z-A / High-Low / Newest)' : 'Ascending (A-Z / Low-High / Oldest)'"
+              @click="config.sortDesc = !config.sortDesc"
+            >
+              <span class="material-symbols text-base">{{ config.sortDesc ? 'arrow_downward' : 'arrow_upward' }}</span>
+              <span>{{ config.sortDesc ? 'Desc' : 'Asc' }}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -152,7 +172,7 @@
         </div>
         <div v-else class="max-h-60 overflow-y-auto divide-y divide-white/5">
           <label
-            v-for="item in previewMatches"
+            v-for="item in sortedPreviewMatches"
             :key="item.libraryItemId"
             class="flex items-center gap-3 px-3.5 py-2 hover:bg-white/5 cursor-pointer"
           >
@@ -164,7 +184,12 @@
             />
             <div class="min-w-0 flex-grow">
               <p class="text-sm text-white truncate">{{ item.title }}</p>
-              <p class="text-[11px] text-gray-400 truncate">{{ item.authorName || 'Unknown Author' }}</p>
+              <p class="text-[11px] text-gray-400 truncate">
+                <span>{{ item.authorName || 'Unknown Author' }}</span>
+                <span v-if="item.seriesName" class="text-yellow-300/80">
+                  · {{ item.seriesName }}<template v-if="item.seriesSequence"> #{{ item.seriesSequence }}</template>
+                </span>
+              </p>
             </div>
             <span
               class="text-[10px] px-2 py-0.5 rounded-full border shrink-0 max-w-[220px] truncate"
@@ -204,6 +229,8 @@ function defaultSmartConfig() {
     autoSyncOnScan: true,
     syncMode: 'replace',
     matchMode: 'all',
+    sortBy: 'title',
+    sortDesc: false,
     genres: [],
     excludeGenres: [],
     tags: [],
@@ -243,6 +270,15 @@ export default {
       syncModeItems: [
         { text: 'Replace (strict sync)', value: 'replace' },
         { text: 'Add Only (keep manual)', value: 'add_only' }
+      ],
+      sortByItems: [
+        { text: 'Title', value: 'title' },
+        { text: 'Series (Name & #)', value: 'series' },
+        { text: 'Author', value: 'author' },
+        { text: 'Published Year', value: 'publishedYear' },
+        { text: 'Date Added', value: 'addedAt' },
+        { text: 'Duration', value: 'duration' },
+        { text: 'Server Rating', value: 'rating' }
       ]
     }
   },
@@ -282,6 +318,94 @@ export default {
     },
     narratorItems() {
       return (this.filterData.narrators || []).map((n) => ({ text: n, value: n }))
+    },
+    sortedPreviewMatches() {
+      const list = [...this.previewMatches]
+      const field = this.config.sortBy || 'title'
+      const dir = this.config.sortDesc ? -1 : 1
+      const cmpStr = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { numeric: true, sensitivity: 'base' })
+      const parseSeq = (seq) => {
+        if (seq === null || seq === undefined || seq === '') return null
+        const n = Number.parseFloat(String(seq).trim())
+        return Number.isFinite(n) ? n : null
+      }
+      const cmpTitle = (a, b) => cmpStr(a.titleSort || a.title, b.titleSort || b.title)
+      const cmpSeriesSub = (a, b) => {
+        const aHas = Boolean(a.seriesName)
+        const bHas = Boolean(b.seriesName)
+        if (aHas !== bHas) return aHas ? -1 : 1
+        if (aHas && bHas) {
+          const nc = cmpStr(a.seriesNameSort || a.seriesName, b.seriesNameSort || b.seriesName)
+          if (nc !== 0) return nc
+          const an = parseSeq(a.seriesSequence)
+          const bn = parseSeq(b.seriesSequence)
+          if (an !== null && bn !== null && an !== bn) return an - bn
+          if (an !== null && bn === null) return -1
+          if (an === null && bn !== null) return 1
+          const sc = cmpStr(a.seriesSequence, b.seriesSequence)
+          if (sc !== 0) return sc
+        }
+        return cmpTitle(a, b)
+      }
+
+      return list.sort((a, b) => {
+        if (field === 'series') {
+          const aHas = Boolean(a.seriesName)
+          const bHas = Boolean(b.seriesName)
+          if (aHas !== bHas) return aHas ? -1 : 1
+          if (aHas && bHas) {
+            const nc = cmpStr(a.seriesNameSort || a.seriesName, b.seriesNameSort || b.seriesName)
+            if (nc !== 0) return nc * dir
+            const an = parseSeq(a.seriesSequence)
+            const bn = parseSeq(b.seriesSequence)
+            if (an !== null && bn !== null && an !== bn) return (an - bn) * dir
+            if (an !== null && bn === null) return -1
+            if (an === null && bn !== null) return 1
+            const sc = cmpStr(a.seriesSequence, b.seriesSequence)
+            if (sc !== 0) return sc * dir
+          }
+          return cmpTitle(a, b) * dir
+        }
+        if (field === 'author') {
+          const aHas = Boolean(a.authorName)
+          const bHas = Boolean(b.authorName)
+          if (aHas !== bHas) return aHas ? -1 : 1
+          const ac = cmpStr(a.authorName, b.authorName)
+          if (ac !== 0) return ac * dir
+          return cmpSeriesSub(a, b)
+        }
+        if (field === 'publishedYear') {
+          const ay = Number.parseInt(a.publishedYear, 10)
+          const by = Number.parseInt(b.publishedYear, 10)
+          const av = Number.isFinite(ay)
+          const bv = Number.isFinite(by)
+          if (av !== bv) return av ? -1 : 1
+          if (av && bv && ay !== by) return (ay - by) * dir
+          return cmpTitle(a, b)
+        }
+        if (field === 'addedAt') {
+          const at = Number(a.addedAt || 0)
+          const bt = Number(b.addedAt || 0)
+          if (at !== bt) return (at - bt) * dir
+          return cmpTitle(a, b)
+        }
+        if (field === 'duration') {
+          const ad = Number(a.duration || 0)
+          const bd = Number(b.duration || 0)
+          if (ad !== bd) return (ad - bd) * dir
+          return cmpTitle(a, b)
+        }
+        if (field === 'rating') {
+          const ar = Number(a.rating || 0)
+          const br = Number(b.rating || 0)
+          const av = ar > 0
+          const bv = br > 0
+          if (av !== bv) return av ? -1 : 1
+          if (av && bv && ar !== br) return (ar - br) * dir
+          return cmpTitle(a, b)
+        }
+        return cmpTitle(a, b) * dir
+      })
     }
   },
   methods: {
@@ -368,7 +492,8 @@ export default {
           payload.collectionId = this.targetCollection.id
         }
         if (this.hasPreviewed) {
-          payload.selectedLibraryItemIds = this.selectedIds
+          const selectedSet = new Set(this.selectedIds)
+          payload.selectedLibraryItemIds = this.sortedPreviewMatches.filter((m) => selectedSet.has(m.libraryItemId)).map((m) => m.libraryItemId)
         }
 
         const res = await this.$axios.$post(`/api/libraries/${this.libraryId}/smart-collections`, payload)

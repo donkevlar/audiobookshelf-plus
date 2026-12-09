@@ -30,6 +30,8 @@ const KID_YA_PATTERNS = ['young adult', 'teen & young adult', 'teen fiction', 'y
 
 const KID_BLOCKED_PATTERNS = ['erotica', 'horror', 'true crime', 'slasher', 'dark romance', 'dark fantasy', 'grimdark', 'murder', 'crime', 'thriller', 'nsfw', '18+', 'adult fiction', 'adult only', 'mature', 'explicit']
 
+const SMART_COLLECTION_SORT_OPTIONS = ['title', 'series', 'author', 'publishedYear', 'addedAt', 'duration', 'rating']
+
 // Cache external lookups (keyed by asin:XXX or isbn:XXX or title:XXX) for 7 days
 const externalKidLookupCache = new LRUCache({
   max: 2000,
@@ -63,6 +65,8 @@ function normalizeSmartCollectionConfig(input) {
   const preset = input.preset === 'kids' ? 'kids' : 'custom'
   const syncMode = input.syncMode === 'add_only' ? 'add_only' : 'replace'
   const matchMode = input.matchMode === 'any' ? 'any' : 'all'
+  const sortBy = SMART_COLLECTION_SORT_OPTIONS.includes(input.sortBy) ? input.sortBy : 'title'
+  const sortDesc = Boolean(input.sortDesc)
   const minRatingRaw = input.minServerRating !== null && input.minServerRating !== undefined && input.minServerRating !== '' ? Number(input.minServerRating) : null
   const minServerRating = minRatingRaw !== null && Number.isFinite(minRatingRaw) && minRatingRaw >= 1 && minRatingRaw <= 5 ? minRatingRaw : null
 
@@ -72,6 +76,8 @@ function normalizeSmartCollectionConfig(input) {
     autoSyncOnScan: Boolean(input.autoSyncOnScan),
     syncMode,
     matchMode,
+    sortBy,
+    sortDesc,
     genres: normalizeStringList(input.genres),
     excludeGenres: normalizeStringList(input.excludeGenres),
     tags: normalizeStringList(input.tags),
@@ -312,6 +318,117 @@ async function lookupExternalKidFriendly(book, includeYoungAdult = false) {
   return miss
 }
 
+function parseSeriesSequence(seq) {
+  if (seq === null || seq === undefined || seq === '') return null
+  const num = Number.parseFloat(String(seq).trim())
+  return Number.isFinite(num) ? num : null
+}
+
+function compareStrings(a, b) {
+  return String(a || '').localeCompare(String(b || ''), undefined, { numeric: true, sensitivity: 'base' })
+}
+
+/**
+ * Sort evaluated Smart Collection matches according to sortBy & sortDesc.
+ * Missing sort keys (e.g. standalone books when sorting by series, or unrated books when sorting by rating)
+ * are always placed at the end regardless of direction, then tie-broken by title.
+ *
+ * @param {object[]} matches
+ * @param {string} [sortBy='title']
+ * @param {boolean} [sortDesc=false]
+ * @returns {object[]}
+ */
+function sortSmartMatches(matches, sortBy = 'title', sortDesc = false) {
+  const field = SMART_COLLECTION_SORT_OPTIONS.includes(sortBy) ? sortBy : 'title'
+  const dir = sortDesc ? -1 : 1
+
+  const compareTitle = (a, b) => compareStrings(a.titleSort || a.title, b.titleSort || b.title)
+
+  const compareSeriesSub = (a, b) => {
+    const aHas = Boolean(a.seriesName)
+    const bHas = Boolean(b.seriesName)
+    if (aHas !== bHas) return aHas ? -1 : 1
+    if (aHas && bHas) {
+      const nameCmp = compareStrings(a.seriesNameSort || a.seriesName, b.seriesNameSort || b.seriesName)
+      if (nameCmp !== 0) return nameCmp
+      const aNum = parseSeriesSequence(a.seriesSequence)
+      const bNum = parseSeriesSequence(b.seriesSequence)
+      if (aNum !== null && bNum !== null && aNum !== bNum) return aNum - bNum
+      if (aNum !== null && bNum === null) return -1
+      if (aNum === null && bNum !== null) return 1
+      const seqCmp = compareStrings(a.seriesSequence, b.seriesSequence)
+      if (seqCmp !== 0) return seqCmp
+    }
+    return compareTitle(a, b)
+  }
+
+  return [...matches].sort((a, b) => {
+    if (field === 'series') {
+      const aHas = Boolean(a.seriesName)
+      const bHas = Boolean(b.seriesName)
+      if (aHas !== bHas) return aHas ? -1 : 1
+      if (aHas && bHas) {
+        const nameCmp = compareStrings(a.seriesNameSort || a.seriesName, b.seriesNameSort || b.seriesName)
+        if (nameCmp !== 0) return nameCmp * dir
+        const aNum = parseSeriesSequence(a.seriesSequence)
+        const bNum = parseSeriesSequence(b.seriesSequence)
+        if (aNum !== null && bNum !== null && aNum !== bNum) return (aNum - bNum) * dir
+        if (aNum !== null && bNum === null) return -1
+        if (aNum === null && bNum !== null) return 1
+        const seqCmp = compareStrings(a.seriesSequence, b.seriesSequence)
+        if (seqCmp !== 0) return seqCmp * dir
+      }
+      return compareTitle(a, b) * dir
+    }
+
+    if (field === 'author') {
+      const aHas = Boolean(a.authorName)
+      const bHas = Boolean(b.authorName)
+      if (aHas !== bHas) return aHas ? -1 : 1
+      const authorCmp = compareStrings(a.authorName, b.authorName)
+      if (authorCmp !== 0) return authorCmp * dir
+      return compareSeriesSub(a, b)
+    }
+
+    if (field === 'publishedYear') {
+      const aYear = Number.parseInt(a.publishedYear, 10)
+      const bYear = Number.parseInt(b.publishedYear, 10)
+      const aValid = Number.isFinite(aYear)
+      const bValid = Number.isFinite(bYear)
+      if (aValid !== bValid) return aValid ? -1 : 1
+      if (aValid && bValid && aYear !== bYear) return (aYear - bYear) * dir
+      return compareTitle(a, b)
+    }
+
+    if (field === 'addedAt') {
+      const aTime = Number(a.addedAt || 0)
+      const bTime = Number(b.addedAt || 0)
+      if (aTime !== bTime) return (aTime - bTime) * dir
+      return compareTitle(a, b)
+    }
+
+    if (field === 'duration') {
+      const aDur = Number(a.duration || 0)
+      const bDur = Number(b.duration || 0)
+      if (aDur !== bDur) return (aDur - bDur) * dir
+      return compareTitle(a, b)
+    }
+
+    if (field === 'rating') {
+      const aRat = Number(a.rating || 0)
+      const bRat = Number(b.rating || 0)
+      const aValid = aRat > 0
+      const bValid = bRat > 0
+      if (aValid !== bValid) return aValid ? -1 : 1
+      if (aValid && bValid && aRat !== bRat) return (aRat - bRat) * dir
+      return compareTitle(a, b)
+    }
+
+    // Default: title
+    return compareTitle(a, b) * dir
+  })
+}
+
 /**
  * Evaluate all books in a library against a Smart Collection config.
  *
@@ -330,29 +447,67 @@ async function evaluateSmartCollection(Database, libraryId, rawConfig, options =
 
   const maxExternalLookups = Math.max(0, Math.min(200, Number(options.maxExternalLookups ?? 40)))
 
+  const bookIncludes = [
+    {
+      model: Database.authorModel,
+      attributes: ['id', 'name'],
+      through: { attributes: [] }
+    }
+  ]
+  if (Database.seriesModel) {
+    bookIncludes.push({
+      model: Database.seriesModel,
+      attributes: ['id', 'name', 'nameIgnorePrefix'],
+      through: { attributes: ['sequence'] }
+    })
+  }
+
   const items = await Database.libraryItemModel.findAll({
     where: {
       libraryId,
       mediaType: 'book'
     },
-    attributes: ['id', 'mediaId', 'mediaType', 'extraData'],
+    attributes: ['id', 'mediaId', 'mediaType', 'extraData', 'createdAt', 'titleIgnorePrefix', 'authorNamesFirstLast'],
     include: [
       {
         model: Database.bookModel,
-        attributes: ['id', 'title', 'asin', 'isbn', 'genres', 'tags', 'narrators', 'language', 'explicit', 'coverPath'],
-        include: [
-          {
-            model: Database.authorModel,
-            attributes: ['id', 'name'],
-            through: { attributes: [] }
-          }
-        ]
+        attributes: ['id', 'title', 'asin', 'isbn', 'genres', 'tags', 'narrators', 'language', 'explicit', 'coverPath', 'publishedYear', 'duration'],
+        include: bookIncludes
       }
     ]
   })
 
   const matches = []
   const externalCandidates = []
+
+  const buildMatchEntry = (li, bookData, reason, source) => {
+    const primarySeries = Array.isArray(bookData.series) && bookData.series.length ? bookData.series[0] : null
+    const seriesName = primarySeries?.name || ''
+    const seriesNameSort = primarySeries?.nameIgnorePrefix || seriesName
+    const seriesSequence = primarySeries?.bookSeries?.sequence ?? primarySeries?.sequence ?? ''
+    const rating = Number(bookData.serverRating?.averageRating ?? bookData.serverRating?.average ?? 0) || 0
+
+    return {
+      libraryItemId: li.id,
+      bookId: bookData.id,
+      title: bookData.title,
+      titleSort: li.titleIgnorePrefix || bookData.title || '',
+      authorName: li.authorNamesFirstLast || bookData.authors.map((a) => a.name).join(', '),
+      seriesName,
+      seriesNameSort,
+      seriesSequence: seriesSequence !== null && seriesSequence !== undefined ? String(seriesSequence) : '',
+      publishedYear: bookData.publishedYear || '',
+      addedAt: li.createdAt ? new Date(li.createdAt).valueOf() : 0,
+      duration: Number(bookData.duration || 0),
+      rating,
+      coverPath: bookData.coverPath,
+      genres: bookData.genres,
+      tags: bookData.tags,
+      explicit: bookData.explicit,
+      reason,
+      source
+    }
+  }
 
   for (const li of items) {
     // LibraryItem's afterFind hook moves `li.book` -> `li.media` and deletes `li.book`
@@ -369,26 +524,18 @@ async function evaluateSmartCollection(Database, libraryId, rawConfig, options =
       language: book.language || '',
       explicit: Boolean(book.explicit),
       coverPath: book.coverPath || null,
+      publishedYear: book.publishedYear || '',
+      duration: Number(book.duration || 0),
       authors: book.authors || [],
+      series: book.series || [],
       serverRating: li.extraData?.serverRating || null
     }
 
     const res = evaluateBookLocally(bookData, config)
     if (res.matched) {
-      matches.push({
-        libraryItemId: li.id,
-        bookId: book.id,
-        title: book.title,
-        authorName: bookData.authors.map((a) => a.name).join(', '),
-        coverPath: bookData.coverPath,
-        genres: bookData.genres,
-        tags: bookData.tags,
-        explicit: bookData.explicit,
-        reason: res.reason || 'Matched rules',
-        source: 'local'
-      })
+      matches.push(buildMatchEntry(li, bookData, res.reason || 'Matched rules', 'local'))
     } else if (res.needsExternalKidCheck) {
-      externalCandidates.push({ libraryItemId: li.id, bookData })
+      externalCandidates.push({ li, bookData })
     }
   }
 
@@ -402,22 +549,11 @@ async function evaluateSmartCollection(Database, libraryId, rawConfig, options =
     const worker = async () => {
       while (cursor < slice.length) {
         const idx = cursor++
-        const { libraryItemId, bookData } = slice[idx]
+        const { li, bookData } = slice[idx]
         externalLookupsUsed++
         const ext = await lookupExternalKidFriendly(bookData, config.kidIncludeYoungAdult)
         if (ext.matched) {
-          matches.push({
-            libraryItemId,
-            bookId: bookData.id,
-            title: bookData.title,
-            authorName: bookData.authors.map((a) => a.name).join(', '),
-            coverPath: bookData.coverPath,
-            genres: bookData.genres,
-            tags: bookData.tags,
-            explicit: bookData.explicit,
-            reason: ext.reason || 'External kid match',
-            source: ext.source || 'external'
-          })
+          matches.push(buildMatchEntry(li, bookData, ext.reason || 'External kid match', ext.source || 'external'))
         }
       }
     }
@@ -425,33 +561,40 @@ async function evaluateSmartCollection(Database, libraryId, rawConfig, options =
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, slice.length) }, () => worker()))
   }
 
-  matches.sort((a, b) => (a.title || '').localeCompare(b.title || ''))
+  const sortedMatches = sortSmartMatches(matches, config.sortBy, config.sortDesc)
 
   return {
-    matches,
+    matches: sortedMatches,
     totalScanned: items.length,
     externalLookupsUsed
   }
 }
 
 /**
- * Sync a Collection's collectionBooks rows with a target list of bookIds.
+ * Sync a Collection's collectionBooks rows with an ordered target list of bookIds.
+ * Reorders existing rows so changes to sortBy/sortDesc are persisted immediately.
  *
  * @param {import('../Database')} Database
  * @param {import('../models/Collection')} collection
  * @param {string[]} targetBookIds
  * @param {'replace'|'add_only'} [syncMode='replace']
- * @returns {Promise<{ added: number, removed: number, total: number }>}
+ * @returns {Promise<{ added: number, removed: number, reordered: number, total: number }>}
  */
 async function syncCollectionBooks(Database, collection, targetBookIds, syncMode = 'replace') {
   const uniqueTargetIds = [...new Set(targetBookIds.filter(Boolean))]
   const existingRows = await collection.getCollectionBooks({ order: [['order', 'ASC']] })
-  const existingSet = new Set(existingRows.map((r) => r.bookId))
+  const existingByBookId = new Map(existingRows.map((r) => [r.bookId, r]))
   const targetSet = new Set(uniqueTargetIds)
 
-  const toAdd = uniqueTargetIds.filter((id) => !existingSet.has(id))
+  const toAdd = uniqueTargetIds.filter((id) => !existingByBookId.has(id))
   const toRemove = syncMode === 'replace' ? existingRows.filter((r) => !targetSet.has(r.bookId)) : []
 
+  // Final desired order: all targetBookIds in their sorted order, followed by any manually-kept rows (add_only mode)
+  const preservedManualIds = syncMode === 'add_only' ? existingRows.filter((r) => !targetSet.has(r.bookId)).map((r) => r.bookId) : []
+  const finalOrderedIds = [...uniqueTargetIds, ...preservedManualIds]
+  const desiredOrderMap = new Map(finalOrderedIds.map((bookId, idx) => [bookId, idx + 1]))
+
+  let reordered = 0
   const transaction = await Database.sequelize.transaction()
   try {
     if (toRemove.length) {
@@ -464,13 +607,21 @@ async function syncCollectionBooks(Database, collection, targetBookIds, syncMode
     }
 
     if (toAdd.length) {
-      const startOrder = existingRows.length - toRemove.length + 1
-      const payloads = toAdd.map((bookId, idx) => ({
+      const payloads = toAdd.map((bookId) => ({
         collectionId: collection.id,
         bookId,
-        order: startOrder + idx
+        order: desiredOrderMap.get(bookId)
       }))
       await Database.collectionBookModel.bulkCreate(payloads, { transaction })
+    }
+
+    // Update order on any existing retained rows whose position changed
+    for (const row of existingRows) {
+      const nextOrder = desiredOrderMap.get(row.bookId)
+      if (nextOrder !== undefined && row.order !== nextOrder) {
+        await row.update({ order: nextOrder }, { transaction })
+        reordered++
+      }
     }
 
     await transaction.commit()
@@ -479,7 +630,7 @@ async function syncCollectionBooks(Database, collection, targetBookIds, syncMode
     throw err
   }
 
-  if (toAdd.length || toRemove.length) {
+  if (toAdd.length || toRemove.length || reordered > 0) {
     collection.changed('updatedAt', true)
     await collection.save()
   }
@@ -487,7 +638,8 @@ async function syncCollectionBooks(Database, collection, targetBookIds, syncMode
   return {
     added: toAdd.length,
     removed: toRemove.length,
-    total: existingRows.length - toRemove.length + toAdd.length
+    reordered,
+    total: finalOrderedIds.length
   }
 }
 
@@ -546,7 +698,9 @@ module.exports = {
   KID_POSITIVE_PATTERNS,
   KID_YA_PATTERNS,
   KID_BLOCKED_PATTERNS,
+  SMART_COLLECTION_SORT_OPTIONS,
   normalizeSmartCollectionConfig,
+  sortSmartMatches,
   evaluateBookLocally,
   lookupExternalKidFriendly,
   evaluateSmartCollection,

@@ -6,6 +6,19 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.24',
+    version: '2.38.0+epub3.24',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-09T16:40:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Added
+- **Smart Collection Sorting:** Sort Smart Collections by **Title**, **Series (Name & #)**, **Author**, **Published Year**, **Date Added**, **Duration**, or **Server Rating** (Asc/Desc). Persists exact \`collectionBooks.order\` on sync and live-sorts the Builder preview.`
+  },
+  {
     name: 'v2.38.0+epub3.23',
     version: '2.38.0+epub3.23',
     isFork: true,

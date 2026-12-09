@@ -20,6 +20,13 @@
                 <span class="material-symbols text-xs">auto_awesome</span>
                 {{ smartConfig.preset === 'kids' ? 'Smart · Kids' : 'Smart' }}
               </span>
+              <span
+                v-if="smartSortLabel"
+                class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-white/10 text-gray-200 border border-white/15 inline-flex items-center gap-1"
+              >
+                <span class="material-symbols text-xs">sort</span>
+                {{ smartSortLabel }}
+              </span>
             </div>
             <div class="grow" />
 
@@ -116,6 +123,20 @@ export default {
     },
     smartConfig() {
       return this.collection.smartConfig || null
+    },
+    smartSortLabel() {
+      if (!this.smartConfig) return ''
+      const labels = {
+        title: 'Title',
+        series: 'Series',
+        author: 'Author',
+        publishedYear: 'Year',
+        addedAt: 'Added',
+        duration: 'Duration',
+        rating: 'Rating'
+      }
+      const name = labels[this.smartConfig.sortBy] || 'Title'
+      return `${name} ${this.smartConfig.sortDesc ? '↓' : '↑'}`
     },
     playableBooks() {
       return this.bookItems.filter((book) => {
