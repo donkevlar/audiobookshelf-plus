@@ -74,6 +74,12 @@
         <!-- issues page remove all button -->
         <ui-btn v-if="isIssuesFilter && userCanDelete && !isBatchSelecting" :loading="processingIssues" color="bg-error" small class="ml-4" @click="removeAllIssues">{{ $strings.ButtonRemoveAll }} {{ $formatNumber(numShowing) }} {{ entityName }}</ui-btn>
 
+        <!-- Smart Collection Builder button on Collections page -->
+        <ui-btn v-if="isCollectionsPage && isBookLibrary && userCanUpdate" color="bg-primary" small class="ml-2 flex items-center" @click="openSmartCollectionBuilder">
+          <span class="material-symbols text-base mr-1 text-yellow-400">auto_awesome</span>
+          Smart Collection
+        </ui-btn>
+
         <ui-context-menu-dropdown v-if="contextMenuItems.length" :items="contextMenuItems" :menu-width="110" class="ml-2" @action="contextMenuAction" />
       </template>
       <!-- search page -->
@@ -346,6 +352,9 @@ export default {
     }
   },
   methods: {
+    openSmartCollectionBuilder() {
+      this.$store.commit('globals/openSmartCollectionModal', null)
+    },
     addSubtitlesMenuItem(items) {
       if (this.isBookLibrary && (!this.page || this.page === 'search')) {
         if (this.settings.showSubtitles) {

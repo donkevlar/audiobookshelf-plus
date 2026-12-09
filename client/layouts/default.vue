@@ -12,6 +12,7 @@
     <modals-item-edit-modal />
     <modals-collections-add-create-modal />
     <modals-collections-edit-modal />
+    <modals-collections-smart-builder-modal />
     <modals-playlists-add-create-modal />
     <modals-playlists-edit-modal />
     <modals-podcast-edit-episode />

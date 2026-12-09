@@ -14,6 +14,7 @@ const LibraryItemScanner = require('./LibraryItemScanner')
 const Epub3Scanner = require('./Epub3Scanner')
 const NotificationManager = require('../managers/NotificationManager')
 const LibraryScan = require('./LibraryScan')
+const { syncAutoSmartCollectionsForLibrary } = require('../utils/smartCollections')
 const LibraryItemScanData = require('./LibraryItemScanData')
 const Task = require('../objects/Task')
 
@@ -104,6 +105,10 @@ class LibraryScanner {
           library.changed('extraData', true)
         }
         await library.save()
+
+        if (library.isBook) {
+          await syncAutoSmartCollectionsForLibrary(Database, library.id)
+        }
       }
 
       task.data.scanResults = libraryScan.scanResults

@@ -5,6 +5,8 @@ export const state = () => ({
   showBatchCollectionModal: false,
   showCollectionsModal: false,
   showEditCollectionModal: false,
+  showSmartCollectionModal: false,
+  smartCollectionTarget: null,
   showPlaylistsModal: false,
   showEditPlaylistModal: false,
   showEditPodcastEpisode: false,
@@ -215,6 +217,16 @@ export const mutations = {
   openHomeCustomizerModal(state, libraryId) {
     state.homeCustomizerLibraryId = libraryId || null
     state.showHomeCustomizerModal = true
+  },
+  setShowSmartCollectionModal(state, val) {
+    state.showSmartCollectionModal = !!val
+    if (!val) {
+      state.smartCollectionTarget = null
+    }
+  },
+  openSmartCollectionModal(state, collection = null) {
+    state.smartCollectionTarget = collection || null
+    state.showSmartCollectionModal = true
   },
   resetSelectedMediaItems(state) {
     state.selectedMediaItems = []

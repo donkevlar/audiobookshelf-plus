@@ -1104,6 +1104,10 @@ class LibraryController {
 
     // TODO: Create paginated queries
     let collections = await Database.collectionModel.getOldCollectionsJsonExpanded(req.user, req.library.id, include)
+    const smartMap = req.library.settings?.smartCollections || {}
+    for (const col of collections) {
+      col.smartConfig = smartMap[col.id] || null
+    }
 
     payload.total = collections.length
 

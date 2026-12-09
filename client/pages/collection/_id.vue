@@ -9,10 +9,29 @@
         </div>
         <div class="grow px-2 py-6 md:py-0 md:px-10">
           <div class="flex items-end flex-row flex-wrap md:flex-nowrap">
-            <h1 class="text-2xl md:text-3xl font-sans w-full md:w-fit mb-4 md:mb-0">
-              {{ collectionName }}
-            </h1>
+            <div class="flex items-center gap-2.5 w-full md:w-fit mb-4 md:mb-0">
+              <h1 class="text-2xl md:text-3xl font-sans">
+                {{ collectionName }}
+              </h1>
+              <span
+                v-if="smartConfig"
+                class="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-yellow-400/20 text-yellow-300 border border-yellow-400/40 inline-flex items-center gap-1"
+              >
+                <span class="material-symbols text-xs">auto_awesome</span>
+                {{ smartConfig.preset === 'kids' ? 'Smart · Kids' : 'Smart' }}
+              </span>
+            </div>
             <div class="grow" />
+
+            <ui-btn v-if="smartConfig && userCanUpdate" :loading="syncingSmart" color="bg-primary" small class="flex items-center h-9 mr-2" @click="syncSmartNow">
+              <span class="material-symbols text-lg mr-1">sync</span>
+              Sync Now
+            </ui-btn>
+
+            <ui-btn v-if="userCanUpdate" color="bg-primary" small class="flex items-center h-9 mr-2" @click="editSmartRules">
+              <span class="material-symbols text-lg mr-1 text-yellow-400">auto_awesome</span>
+              {{ smartConfig ? 'Smart Rules' : 'Make Smart' }}
+            </ui-btn>
 
             <ui-btn v-if="showPlayButton" :disabled="streaming" color="bg-success" :padding-x="4" small class="flex items-center h-9 mr-2" @click="clickPlay">
               <span v-show="!streaming" class="material-symbols fill text-2xl -ml-2 pr-1 text-white">play_arrow</span>
@@ -72,7 +91,8 @@ export default {
   },
   data() {
     return {
-      processing: false
+      processing: false,
+      syncingSmart: false
     }
   },
   computed: {
@@ -93,6 +113,9 @@ export default {
     },
     collection() {
       return this.$store.getters['libraries/getCollection'](this.collectionId) || {}
+    },
+    smartConfig() {
+      return this.collection.smartConfig || null
     },
     playableBooks() {
       return this.bookItems.filter((book) => {
@@ -174,6 +197,28 @@ export default {
     },
     editClick() {
       this.$store.commit('globals/setEditCollection', this.collection)
+    },
+    editSmartRules() {
+      this.$store.commit('globals/openSmartCollectionModal', this.collection)
+    },
+    async syncSmartNow() {
+      if (!this.collection?.id || this.syncingSmart) return
+      this.syncingSmart = true
+      try {
+        const res = await this.$axios.$post(`/api/collections/${this.collection.id}/smart-sync`)
+        if (res?.collection) {
+          this.$store.commit('libraries/addUpdateCollection', res.collection)
+        }
+        const added = res?.syncResult?.added || 0
+        const removed = res?.syncResult?.removed || 0
+        const total = res?.syncResult?.total || 0
+        this.$toast.success(`Synced smart collection (+${added} / -${removed}, ${total} total)`)
+      } catch (err) {
+        console.error('Failed to sync smart collection', err)
+        this.$toast.error(err?.response?.data || 'Failed to sync smart collection')
+      } finally {
+        this.syncingSmart = false
+      }
     },
     removeClick() {
       const payload = {

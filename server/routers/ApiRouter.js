@@ -79,6 +79,8 @@ class ApiRouter {
     this.router.get('/libraries/:id/series', LibraryController.middleware.bind(this), LibraryController.getAllSeriesForLibrary.bind(this))
     this.router.get('/libraries/:id/series/:seriesId', LibraryController.middleware.bind(this), LibraryController.getSeriesForLibrary.bind(this))
     this.router.get('/libraries/:id/collections', LibraryController.middleware.bind(this), LibraryController.getCollectionsForLibrary.bind(this))
+    this.router.post('/libraries/:id/smart-collections/preview', CollectionController.previewSmartCollection.bind(this))
+    this.router.post('/libraries/:id/smart-collections', CollectionController.createOrUpdateSmartCollection.bind(this))
     this.router.get('/libraries/:id/playlists', LibraryController.middleware.bind(this), LibraryController.getUserPlaylistsForLibrary.bind(this))
     this.router.get('/libraries/:id/personalized', LibraryController.middleware.bind(this), LibraryController.getUserPersonalizedShelves.bind(this))
     this.router.get('/libraries/:id/filterdata', LibraryController.middleware.bind(this), LibraryController.getLibraryFilterData.bind(this))
@@ -165,6 +167,8 @@ class ApiRouter {
     this.router.delete('/collections/:id/book/:bookId', CollectionController.middleware.bind(this), CollectionController.removeBook.bind(this))
     this.router.post('/collections/:id/batch/add', CollectionController.middleware.bind(this), CollectionController.addBatch.bind(this))
     this.router.post('/collections/:id/batch/remove', CollectionController.middleware.bind(this), CollectionController.removeBatch.bind(this))
+    this.router.post('/collections/:id/smart-sync', CollectionController.middleware.bind(this), CollectionController.syncSmartCollection.bind(this))
+    this.router.delete('/collections/:id/smart-config', CollectionController.middleware.bind(this), CollectionController.removeSmartCollectionConfig.bind(this))
 
     //
     // Playlist Routes

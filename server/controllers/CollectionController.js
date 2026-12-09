@@ -6,6 +6,7 @@ const Database = require('../Database')
 const htmlSanitizer = require('../utils/htmlSanitizer')
 
 const RssFeedManager = require('../managers/RssFeedManager')
+const { normalizeSmartCollectionConfig, evaluateSmartCollection, syncCollectionBooks } = require('../utils/smartCollections')
 
 /**
  * @typedef RequestUserObject
@@ -110,6 +111,11 @@ class CollectionController {
   async findAll(req, res) {
     const collectionsExpanded = await Database.collectionModel.getOldCollectionsJsonExpanded(req.user)
     const accessibleCollections = collectionsExpanded.filter((c) => req.user.checkCanAccessLibrary(c.libraryId))
+    const libraries = await Database.libraryModel.findAll({ attributes: ['id', 'settings'] })
+    const smartByLibrary = new Map(libraries.map((l) => [l.id, l.settings?.smartCollections || {}]))
+    for (const c of accessibleCollections) {
+      c.smartConfig = smartByLibrary.get(c.libraryId)?.[c.id] || null
+    }
     res.json({
       collections: accessibleCollections
     })
@@ -129,6 +135,9 @@ class CollectionController {
       // This may happen if the user is restricted from all books
       return res.sendStatus(404)
     }
+
+    const library = await Database.libraryModel.findByPk(req.collection.libraryId, { attributes: ['id', 'settings'] })
+    collectionExpanded.smartConfig = library?.settings?.smartCollections?.[req.collection.id] || null
 
     res.json(collectionExpanded)
   }
@@ -218,6 +227,16 @@ class CollectionController {
     }
 
     await req.collection.destroy()
+
+    // Clean up any smart collection config stored on library.settings
+    const library = await Database.libraryModel.findByPk(req.collection.libraryId)
+    if (library?.settings?.smartCollections?.[req.collection.id]) {
+      const nextSmart = { ...library.settings.smartCollections }
+      delete nextSmart[req.collection.id]
+      library.settings = { ...library.settings, smartCollections: nextSmart }
+      library.changed('settings', true)
+      await library.save()
+    }
 
     res.sendStatus(200)
   }
@@ -429,6 +448,197 @@ class CollectionController {
   }
 
   /**
+   * POST: /api/libraries/:id/smart-collections/preview
+   * Preview matching books for a Smart Collection rule set without modifying any collection.
+   *
+   * @param {RequestWithUser} req
+   * @param {Response} res
+   */
+  async previewSmartCollection(req, res) {
+    if (!req.user.canUpdate) return res.sendStatus(403)
+    const library = await Database.libraryModel.findByPk(req.params.id)
+    if (!library || !req.user.checkCanAccessLibrary(library.id)) {
+      return res.status(404).send('Library not found')
+    }
+    if (library.mediaType !== 'book') {
+      return res.status(400).send('Smart collections are only supported for book libraries')
+    }
+
+    const smartConfig = normalizeSmartCollectionConfig(req.body?.smartConfig || req.body)
+    if (!smartConfig) {
+      return res.status(400).send('Invalid smart collection config')
+    }
+
+    const result = await evaluateSmartCollection(Database, library.id, smartConfig, {
+      maxExternalLookups: req.body?.maxExternalLookups ?? 40
+    })
+    res.json({
+      smartConfig,
+      ...result
+    })
+  }
+
+  /**
+   * POST: /api/libraries/:id/smart-collections
+   * Create a new Smart Collection (or update an existing one when collectionId is provided) and sync its books.
+   * Body: { collectionId?, name, description?, smartConfig, selectedLibraryItemIds? }
+   *
+   * @param {RequestWithUser} req
+   * @param {Response} res
+   */
+  async createOrUpdateSmartCollection(req, res) {
+    if (!req.user.canUpdate) return res.sendStatus(403)
+    const library = await Database.libraryModel.findByPk(req.params.id)
+    if (!library || !req.user.checkCanAccessLibrary(library.id)) {
+      return res.status(404).send('Library not found')
+    }
+    if (library.mediaType !== 'book') {
+      return res.status(400).send('Smart collections are only supported for book libraries')
+    }
+
+    const nameCleaned = htmlSanitizer.stripAllTags(req.body?.name || '').trim()
+    const description = typeof req.body?.description === 'string' ? req.body.description : null
+    const smartConfig = normalizeSmartCollectionConfig(req.body?.smartConfig)
+    if (!nameCleaned || !smartConfig) {
+      return res.status(400).send('Collection name and valid smartConfig are required')
+    }
+
+    // Determine target bookIds (either parent-approved selectedLibraryItemIds or auto-evaluated matches)
+    let targetBookIds = []
+    let externalLookupsUsed = 0
+    if (Array.isArray(req.body?.selectedLibraryItemIds)) {
+      const selectedIds = req.body.selectedLibraryItemIds.filter((id) => typeof id === 'string' && id.trim())
+      if (selectedIds.length) {
+        const items = await Database.libraryItemModel.findAll({
+          attributes: ['id', 'mediaId'],
+          where: {
+            id: selectedIds,
+            libraryId: library.id,
+            mediaType: 'book'
+          }
+        })
+        targetBookIds = items.map((i) => i.mediaId)
+      }
+    } else {
+      const evalRes = await evaluateSmartCollection(Database, library.id, smartConfig, { maxExternalLookups: 40 })
+      targetBookIds = evalRes.matches.map((m) => m.bookId)
+      externalLookupsUsed = evalRes.externalLookupsUsed
+    }
+
+    let collection = null
+    let isNew = false
+    if (req.body?.collectionId) {
+      collection = await Database.collectionModel.findByPk(req.body.collectionId)
+      if (!collection || collection.libraryId !== library.id) {
+        return res.status(404).send('Collection not found')
+      }
+      await collection.update({
+        name: nameCleaned,
+        description: description !== null ? description : collection.description
+      })
+    } else {
+      collection = await Database.collectionModel.create({
+        libraryId: library.id,
+        name: nameCleaned,
+        description
+      })
+      isNew = true
+    }
+
+    const syncResult = await syncCollectionBooks(Database, collection, targetBookIds, smartConfig.syncMode)
+
+    const savedConfig = {
+      ...smartConfig,
+      lastSyncedAt: Date.now()
+    }
+    const nextSmartMap = { ...(library.settings?.smartCollections || {}), [collection.id]: savedConfig }
+    library.settings = { ...(library.settings || {}), smartCollections: nextSmartMap }
+    library.changed('settings', true)
+    await library.save()
+
+    const jsonExpanded = await collection.getOldJsonExpanded(req.user)
+    if (jsonExpanded) {
+      jsonExpanded.smartConfig = savedConfig
+      SocketAuthority.clientEmitter(req.user.id, isNew ? 'collection_added' : 'collection_updated', jsonExpanded)
+    }
+
+    res.json({
+      collection: jsonExpanded,
+      smartConfig: savedConfig,
+      syncResult,
+      externalLookupsUsed
+    })
+  }
+
+  /**
+   * POST: /api/collections/:id/smart-sync
+   * Re-evaluate and sync an existing Smart Collection.
+   *
+   * @param {CollectionControllerRequest} req
+   * @param {Response} res
+   */
+  async syncSmartCollection(req, res) {
+    const library = await Database.libraryModel.findByPk(req.collection.libraryId)
+    const rawConfig = library?.settings?.smartCollections?.[req.collection.id]
+    const smartConfig = normalizeSmartCollectionConfig(rawConfig)
+    if (!smartConfig) {
+      return res.status(400).send('This collection is not configured as a Smart Collection')
+    }
+
+    const { matches, externalLookupsUsed } = await evaluateSmartCollection(Database, library.id, smartConfig, { maxExternalLookups: 40 })
+    const syncResult = await syncCollectionBooks(
+      Database,
+      req.collection,
+      matches.map((m) => m.bookId),
+      smartConfig.syncMode
+    )
+
+    const updatedConfig = { ...smartConfig, lastSyncedAt: Date.now() }
+    const nextSmartMap = { ...(library.settings?.smartCollections || {}), [req.collection.id]: updatedConfig }
+    library.settings = { ...(library.settings || {}), smartCollections: nextSmartMap }
+    library.changed('settings', true)
+    await library.save()
+
+    const jsonExpanded = await req.collection.getOldJsonExpanded(req.user)
+    if (jsonExpanded) {
+      jsonExpanded.smartConfig = updatedConfig
+      SocketAuthority.clientEmitter(req.user.id, 'collection_updated', jsonExpanded)
+    }
+
+    res.json({
+      collection: jsonExpanded,
+      smartConfig: updatedConfig,
+      syncResult,
+      externalLookupsUsed
+    })
+  }
+
+  /**
+   * DELETE: /api/collections/:id/smart-config
+   * Detach smart rules from a collection without deleting the collection or its books.
+   *
+   * @param {CollectionControllerRequest} req
+   * @param {Response} res
+   */
+  async removeSmartCollectionConfig(req, res) {
+    const library = await Database.libraryModel.findByPk(req.collection.libraryId)
+    if (library?.settings?.smartCollections?.[req.collection.id]) {
+      const nextSmartMap = { ...library.settings.smartCollections }
+      delete nextSmartMap[req.collection.id]
+      library.settings = { ...library.settings, smartCollections: nextSmartMap }
+      library.changed('settings', true)
+      await library.save()
+    }
+
+    const jsonExpanded = await req.collection.getOldJsonExpanded(req.user)
+    if (jsonExpanded) {
+      jsonExpanded.smartConfig = null
+      SocketAuthority.clientEmitter(req.user.id, 'collection_updated', jsonExpanded)
+    }
+    res.json({ collection: jsonExpanded })
+  }
+
+  /**
    *
    * @param {RequestWithUser} req
    * @param {Response} res
@@ -447,11 +657,12 @@ class CollectionController {
       req.collection = collection
     }
 
-    // Users with update permission can remove books from collections
-    if (req.method == 'DELETE' && !req.params.bookId && !req.user.canDelete) {
+    // Users with update permission can remove books from collections or detach smart-config
+    const isDetachSmartConfig = req.method === 'DELETE' && req.path.endsWith('/smart-config')
+    if (req.method == 'DELETE' && !req.params.bookId && !isDetachSmartConfig && !req.user.canDelete) {
       Logger.warn(`[CollectionController] User "${req.user.username}" attempted to delete without permission`)
       return res.sendStatus(403)
-    } else if ((req.method == 'PATCH' || req.method == 'POST' || (req.method == 'DELETE' && req.params.bookId)) && !req.user.canUpdate) {
+    } else if ((req.method == 'PATCH' || req.method == 'POST' || (req.method == 'DELETE' && (req.params.bookId || isDetachSmartConfig))) && !req.user.canUpdate) {
       Logger.warn(`[CollectionController] User "${req.user.username}" attempted to update without permission`)
       return res.sendStatus(403)
     }

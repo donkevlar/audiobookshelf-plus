@@ -23,6 +23,16 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.22] — 2026-12-09
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.22` (`donkevlar/audiobookshelf:2.38.0-epub3.22`)
+
+### Added
+- **Smart Collection Builder (Genres, Metadata & Kid-Friendly Preset):** Create and manage auto-populated Smart Collections right from the Collections toolbar or any Collection page. Supports genre/tag/narrator/rating/explicit rule builders, a **Kid-Friendly Smart Collection** preset with optional **Audnexus (ASIN)** and **Open Library (ISBN/Title)** lookup, a live **Preview & Review** checklist showing match reasons before saving, **Sync Now**, and optional **Auto-Sync after library scans**.
+
+---
+
 ## [v2.38.0+epub3.21] — 2026-12-09
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
