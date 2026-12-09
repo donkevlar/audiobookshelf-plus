@@ -246,6 +246,7 @@
       </div>
 
       <div class="py-4 mt-8 flex flex-wrap gap-2">
+        <ui-btn color="bg-primary flex items-center text-lg" :disabled="loggingOut" @click="openProfileSwitcher"><span class="material-symbols mr-4 icon-text">switch_account</span>Switch Profile</ui-btn>
         <ui-btn v-if="!isGuest" color="bg-primary flex items-center text-lg" :disabled="loggingOut" @click="logout(true)"> <span class="material-symbols mr-4 icon-text">devices</span>{{ $strings.ButtonLogoutAllDevices }} </ui-btn>
         <ui-btn color="bg-primary flex items-center text-lg" :disabled="loggingOut" @click="logout(false)"><span class="material-symbols mr-4 icon-text">logout</span>{{ $strings.ButtonLogout }}</ui-btn>
       </div>
@@ -257,6 +258,7 @@
 
 <script>
 import { BRANDING_PRESETS, applyBranding, getContrastRatio, getPresetById, resolvePalette } from '@/plugins/branding'
+import { getSavedProfile, removeSavedProfile } from '@/plugins/profiles'
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/
 
@@ -309,10 +311,10 @@ export default {
       return this.$store.state.user.user || null
     },
     username() {
-      return this.user.username
+      return this.user?.username || ''
     },
     usertype() {
-      return this.user.type
+      return this.user?.type || ''
     },
     isRoot() {
       return this.usertype === 'root'
@@ -374,7 +376,7 @@ export default {
       return !this.isGuest && this.isPasswordAuthEnabled
     },
     showEreaderTable() {
-      return this.usertype !== 'root' && this.usertype !== 'admin' && this.user.permissions?.createEreader
+      return this.usertype !== 'root' && this.usertype !== 'admin' && this.user?.permissions?.createEreader
     },
     revisedEreaderDevices() {
       return this.ereaderDevices.filter((device) => device.users?.length === 1)
@@ -490,12 +492,29 @@ export default {
         this.savingTheme = false
       }
     },
+    openProfileSwitcher() {
+      this.$store.commit('setShowProfileSwitcherModal', true)
+    },
     logout(allDevices = false) {
       // Disconnect from socket
       if (this.$root.socket) {
         console.log('Disconnecting from socket', this.$root.socket.id)
         this.$root.socket.removeAllListeners()
         this.$root.socket.disconnect()
+      }
+
+      const currentUserId = this.user?.id
+      const savedProfile = getSavedProfile(currentUserId)
+      const logoutConfig = savedProfile?.refreshToken
+        ? {
+            headers: {
+              'x-refresh-token': savedProfile.refreshToken
+            }
+          }
+        : undefined
+
+      if (currentUserId) {
+        removeSavedProfile(currentUserId)
       }
 
       if (localStorage.getItem('token')) {
@@ -507,8 +526,10 @@ export default {
       this.loggingOut = true
       const url = allDevices ? '/logout?allDevices=1' : '/logout'
       this.$axios
-        .$post(url)
+        .$post(url, null, logoutConfig)
         .then((logoutPayload) => {
+          this.$store.commit('user/setUser', null)
+          this.$store.commit('user/setAccessToken', null)
           const redirect_url = logoutPayload.redirect_url
 
           if (redirect_url) {

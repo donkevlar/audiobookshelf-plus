@@ -39,6 +39,7 @@ export const state = () => ({
   editModalTab: 'details',
   editPodcastModalTab: 'details',
   showEditModal: false,
+  showProfileSwitcherModal: false,
   showEReader: false,
   ereaderKeepProgress: false,
   ereaderFileId: null,
@@ -285,6 +286,9 @@ export const mutations = {
   },
   setShowEditModal(state, val) {
     state.showEditModal = val
+  },
+  setShowProfileSwitcherModal(state, val) {
+    state.showProfileSwitcherModal = !!val
   },
   setEditPodcastModalTab(state, tab) {
     state.editPodcastModalTab = tab

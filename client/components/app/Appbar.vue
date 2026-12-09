@@ -43,7 +43,25 @@
           </ui-tooltip>
         </nuxt-link>
 
-        <nuxt-link to="/account" class="relative w-9 h-9 md:w-32 bg-fg border border-gray-500 rounded-sm shadow-xs ml-1.5 sm:ml-3 md:ml-5 md:pl-3 md:pr-10 py-2 text-left sm:text-sm cursor-pointer hover:bg-bg/40" aria-haspopup="listbox" aria-expanded="true">
+        <ui-tooltip text="Switch Profile" direction="bottom" class="flex items-center ml-1.5 sm:ml-2">
+          <button
+            type="button"
+            aria-label="Switch Profile"
+            class="relative w-9 h-9 rounded-md flex items-center justify-center shadow-sm ring-1 ring-white/25 hover:ring-white/80 hover:scale-105 transition-all cursor-pointer"
+            :style="profileAvatarStyle"
+            @click="openProfileSwitcher"
+          >
+            <span class="text-xs font-bold text-white tracking-wide select-none">{{ profileInitials }}</span>
+            <span
+              v-if="savedProfilesCount > 1"
+              class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-bg border border-white/30 flex items-center justify-center"
+            >
+              <span class="material-symbols text-[11px] leading-none text-white">swap_horiz</span>
+            </span>
+          </button>
+        </ui-tooltip>
+
+        <nuxt-link to="/account" class="relative w-9 h-9 md:w-32 bg-fg border border-gray-500 rounded-sm shadow-xs ml-1.5 sm:ml-2 md:ml-3 md:pl-3 md:pr-10 py-2 text-left sm:text-sm cursor-pointer hover:bg-bg/40" aria-haspopup="listbox" aria-expanded="true">
           <span class="items-center hidden md:flex">
             <span class="block truncate">{{ username }}</span>
           </span>
@@ -86,6 +104,7 @@
 
 <script>
 import { resolveBrandingLogoUrl } from '@/plugins/branding'
+import { getProfileAvatarStyle, getProfileInitials, getSavedProfiles } from '@/plugins/profiles'
 
 export default {
   data() {
@@ -136,6 +155,18 @@ export default {
     },
     username() {
       return this.user ? this.user.username : 'err'
+    },
+    profileInitials() {
+      return getProfileInitials(this.username)
+    },
+    profileAvatarStyle() {
+      return getProfileAvatarStyle(this.username)
+    },
+    savedProfilesCount() {
+      // Touch reactive user id & modal state so count refreshes after adding/removing profiles
+      void this.user?.id
+      void this.$store.state.showProfileSwitcherModal
+      return getSavedProfiles().length
     },
     numMediaItemsSelected() {
       return this.selectedMediaItems.length
@@ -212,6 +243,9 @@ export default {
     }
   },
   methods: {
+    openProfileSwitcher() {
+      this.$store.commit('setShowProfileSwitcherModal', true)
+    },
     requestBatchQuickEmbed() {
       const payload = {
         message: this.$strings.MessageConfirmQuickEmbed,

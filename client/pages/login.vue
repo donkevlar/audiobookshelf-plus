@@ -31,7 +31,34 @@
           </div>
         </form>
       </div>
-      <div v-else-if="isInit" class="w-full max-w-md px-8 pb-8 pt-4 lg:-mt-40">
+      <div v-else-if="isInit" class="w-full max-w-md px-8 pb-8 pt-4 lg:-mt-24">
+        <!-- Quick Profile Switcher (Netflix-style "Who's listening?") -->
+        <div v-if="savedProfiles.length" class="bg-bg rounded-md shadow-lg border border-white/10 p-4 mb-4">
+          <p class="text-lg font-semibold text-center text-white mb-1">Who's listening?</p>
+          <p class="text-xs text-center text-gray-400 mb-4">Tap a signed-in profile to jump right back in</p>
+          <div class="flex flex-wrap items-start justify-center gap-4">
+            <button
+              v-for="profile in savedProfiles"
+              :key="profile.id"
+              type="button"
+              :disabled="processing"
+              class="group flex flex-col items-center cursor-pointer focus:outline-none"
+              @click="quickSwitchProfile(profile)"
+            >
+              <div
+                class="relative w-16 h-16 rounded-lg flex items-center justify-center shadow-md ring-2 ring-transparent group-hover:ring-white group-hover:scale-105 transition-all"
+                :style="getAvatarStyle(profile.username)"
+              >
+                <span class="text-xl font-bold text-white tracking-wide select-none">{{ getInitials(profile.username) }}</span>
+                <div v-if="switchingProfileId === profile.id" class="absolute inset-0 rounded-lg bg-black/60 flex items-center justify-center">
+                  <ui-loading-indicator />
+                </div>
+              </div>
+              <span class="mt-1.5 text-xs font-medium text-gray-200 group-hover:text-white truncate max-w-[4.75rem]">{{ profile.username }}</span>
+            </button>
+          </div>
+        </div>
+
         <div class="bg-bg rounded-md shadow-lg border border-white/5 p-4">
           <p class="text-2xl font-semibold text-center text-white" :class="brandingSubtitle ? 'mb-1' : 'mb-4'">{{ $strings.HeaderLogin }}</p>
           <p v-if="brandingSubtitle" class="text-sm text-center text-gray-300 mb-3">{{ brandingSubtitle }}</p>
@@ -77,6 +104,7 @@
 
 <script>
 import { resolveBrandingLogoUrl } from '@/plugins/branding'
+import { getProfileAvatarStyle, getProfileInitials, getSavedProfiles, removeSavedProfile, saveProfileSession } from '@/plugins/profiles'
 
 export default {
   layout: 'blank',
@@ -102,7 +130,9 @@ export default {
       authFormData: null,
       // New JWT auth system re-login flags
       showNewAuthSystemMessage: false,
-      showNewAuthSystemAdminMessage: false
+      showNewAuthSystemAdminMessage: false,
+      savedProfiles: [],
+      switchingProfileId: null
     }
   },
   watch: {
@@ -217,8 +247,51 @@ export default {
       if (user.accessToken) {
         this.$store.commit('user/setAccessToken', user.accessToken)
       }
+      saveProfileSession(user, {
+        accessToken: user.accessToken || this.$store.getters['user/getToken'],
+        refreshToken: user.refreshToken || null
+      })
 
       this.$store.dispatch('user/loadUserSettings')
+    },
+    getInitials(username) {
+      return getProfileInitials(username)
+    },
+    getAvatarStyle(username) {
+      return getProfileAvatarStyle(username)
+    },
+    loadSavedProfiles() {
+      this.savedProfiles = getSavedProfiles().filter((p) => !!p.refreshToken)
+    },
+    async quickSwitchProfile(profile) {
+      if (!profile?.refreshToken || this.processing) return
+      this.error = null
+      this.processing = true
+      this.switchingProfileId = profile.id
+      try {
+        const res = await this.$axios.$post('/auth/refresh', null, {
+          headers: {
+            'x-refresh-token': profile.refreshToken
+          },
+          _skipAuthInterceptor: true
+        })
+        if (res?.user) {
+          this.setUser(res)
+        }
+      } catch (err) {
+        console.error('[login] Quick profile switch failed', err)
+        if (err?.response?.status === 401) {
+          removeSavedProfile(profile.id)
+          this.loadSavedProfiles()
+          this.username = profile.username
+          this.error = `Session expired for ${profile.username}. Please sign in again.`
+        } else {
+          this.error = err?.response?.data?.error || 'Failed to switch profile'
+        }
+      } finally {
+        this.switchingProfileId = null
+        this.processing = false
+      }
     },
     async submitForm() {
       this.error = null
@@ -230,12 +303,19 @@ export default {
         username: this.username,
         password: this.password || ''
       }
-      const authRes = await this.$axios.$post('/login', payload).catch((error) => {
-        console.error('Failed', error.response)
-        if (error.response) this.error = error.response.data
-        else this.error = 'Unknown Error'
-        return false
-      })
+      const authRes = await this.$axios
+        .$post('/login', payload, {
+          headers: {
+            'x-return-tokens': 'true'
+          },
+          _skipAuthInterceptor: true
+        })
+        .catch((error) => {
+          console.error('Failed', error.response)
+          if (error.response) this.error = error.response.data
+          else this.error = 'Unknown Error'
+          return false
+        })
 
       if (authRes?.error) {
         this.error = authRes.error
@@ -343,6 +423,7 @@ export default {
       if (await this.checkAuth()) return // if valid user no need to check status
     }
 
+    this.loadSavedProfiles()
     this.checkStatus()
   }
 }

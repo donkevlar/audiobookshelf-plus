@@ -6,6 +6,19 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.19',
+    version: '2.38.0+epub3.19',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-09T05:00:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Added
+- **Netflix-Style Profile Switching:** Quickly switch between multiple signed-in profiles on the same server from the top bar avatar tile, Account page, or Login screen ("Who's listening?"), add new profiles inline without signing out, and manage/sign out individual profiles.`
+  },
+  {
     name: 'v2.38.0+epub3.18',
     version: '2.38.0+epub3.18',
     isFork: true,

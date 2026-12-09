@@ -1,3 +1,5 @@
+import { getActiveProfileId, getSavedProfile, saveProfileSession } from '@/plugins/profiles'
+
 export const state = () => ({
   user: null,
   accessToken: null,
@@ -157,11 +159,25 @@ export const actions = {
     }
   },
   refreshToken({ state, commit }) {
+    const activeProfileId = state.user?.id || getActiveProfileId()
+    const savedProfile = getSavedProfile(activeProfileId)
+    const requestConfig = savedProfile?.refreshToken
+      ? {
+          headers: {
+            'x-refresh-token': savedProfile.refreshToken
+          }
+        }
+      : undefined
+
     return this.$axios
-      .$post('/auth/refresh')
+      .$post('/auth/refresh', null, requestConfig)
       .then(async (response) => {
         const newAccessToken = response.user.accessToken
         commit('setAccessToken', newAccessToken)
+        saveProfileSession(response.user, {
+          accessToken: newAccessToken,
+          refreshToken: response.user.refreshToken || savedProfile?.refreshToken || null
+        })
         // Emit event used to re-authenticate socket in default.vue since $root is not available here
         if (this.$eventBus) {
           this.$eventBus.$emit('token_refreshed', newAccessToken)
@@ -175,6 +191,58 @@ export const actions = {
         // Calling function handles redirect to login
         throw error
       })
+  },
+  async applyProfileSession({ commit, dispatch }, authPayload) {
+    const { user, userDefaultLibraryId, serverSettings, Source, ereaderDevices } = authPayload || {}
+    if (!user) return false
+
+    saveProfileSession(user, {
+      accessToken: user.accessToken,
+      refreshToken: user.refreshToken
+    })
+
+    if (serverSettings) {
+      commit('setServerSettings', serverSettings, { root: true })
+    }
+    if (Source) {
+      commit('setSource', Source, { root: true })
+    }
+    if (ereaderDevices) {
+      commit('libraries/setEReaderDevices', ereaderDevices, { root: true })
+    }
+
+    commit('libraries/setUserPlaylists', [], { root: true })
+    commit('libraries/setCollections', [], { root: true })
+    commit('libraries/setLastLoad', 0, { root: true })
+    commit('libraries/setCurrentLibrary', { id: userDefaultLibraryId || null }, { root: true })
+    commit('user/setUser', user, { root: true })
+    if (user.accessToken) {
+      commit('user/setAccessToken', user.accessToken, { root: true })
+    }
+
+    dispatch('loadUserSettings')
+
+    if (this.$eventBus) {
+      this.$eventBus.$emit('profile_switched', authPayload)
+    }
+    return true
+  },
+  async switchProfile({ dispatch }, { refreshToken }) {
+    if (!refreshToken) {
+      const err = new Error('Profile session requires sign-in')
+      err.requiresReauth = true
+      throw err
+    }
+
+    const res = await this.$axios.$post('/auth/refresh', null, {
+      headers: {
+        'x-refresh-token': refreshToken
+      },
+      _skipAuthInterceptor: true
+    })
+
+    await dispatch('applyProfileSession', res)
+    return res
   }
 }
 

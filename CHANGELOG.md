@@ -23,6 +23,19 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.19] — 2026-12-09
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.19` (`donkevlar/audiobookshelf:2.38.0-epub3.19`)
+
+### Added
+- **Netflix-Style Profile Switching (Web Client):** Added a **"Who's listening?"** profile switcher modal accessible directly from the top app bar avatar button and Account page. Supports keeping multiple signed-in server profiles on the same browser, instant 1-click switching via per-profile refresh tokens (automatically rotating tokens, re-authenticating Socket.IO, reloading libraries, and applying each user's personal color theme), adding new profiles inline without signing out existing sessions, per-profile sign-out, and quick-switch profile tiles on the `/login` screen.
+
+### Fixed
+- **Background Profile Logout Isolation (`POST /logout`):** When revoking a different saved profile via `x-refresh-token`, the server now invalidates only that profile's session without clearing the active browser's `refresh_token` cookie.
+
+---
+
 ## [v2.38.0+epub3.18] — 2026-12-07
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

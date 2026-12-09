@@ -39,6 +39,11 @@ export default function ({ $axios, store, $root, app }) {
 
     console.error('Axios error', code, message)
 
+    // Allow profile switcher login / refresh probes to handle 401 inline without logging out active user
+    if (originalRequest?._skipAuthInterceptor) {
+      return Promise.reject(error)
+    }
+
     // Handle 401 Unauthorized (token expired)
     if (code === 401 && !originalRequest._retry) {
       // Skip refresh for auth endpoints to prevent infinite loops

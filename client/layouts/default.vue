@@ -4,7 +4,7 @@
 
     <app-side-rail v-if="isShowingSideRail" class="hidden md:block" />
     <div id="app-content" class="h-full" :class="{ 'has-siderail': isShowingSideRail }">
-      <Nuxt :key="currentLang" />
+      <Nuxt :key="`${currentLang}_${activeUserId}`" />
     </div>
 
     <app-media-player-container ref="mediaPlayerContainer" />
@@ -22,12 +22,15 @@
     <modals-raw-cover-preview-modal />
     <modals-share-modal />
     <modals-libraries-home-customizer-modal />
+    <modals-switch-profile-modal />
     <prompt-confirm />
     <readers-reader />
   </div>
 </template>
 
 <script>
+import { saveProfileSession } from '@/plugins/profiles'
+
 export default {
   middleware: 'authenticated',
   data() {
@@ -55,6 +58,9 @@ export default {
   computed: {
     user() {
       return this.$store.state.user.user
+    },
+    activeUserId() {
+      return this.user?.id || ''
     },
     isCasting() {
       return this.$store.state.globals.isCasting
@@ -87,6 +93,48 @@ export default {
       if (this.isSocketConnected && !this.isSocketAuthenticated) {
         console.log('[SOCKET] Re-authenticating socket after token refresh')
         this.socket.emit('auth', newAccessToken)
+      }
+    },
+    async profileSwitched(authPayload) {
+      // Close active reader & audio player before switching context
+      if (this.$store.state.showEReader) {
+        this.$store.commit('setShowEReader', false)
+      }
+      if (this.$store.state.streamLibraryItem && this.$refs.mediaPlayerContainer) {
+        this.$refs.mediaPlayerContainer.closePlayer()
+      }
+
+      if (authPayload?.serverSettings?.language) {
+        this.$setServerLanguageCode(authPayload.serverSettings.language)
+      }
+
+      // Re-authenticate Socket.IO under the newly active user token
+      const newAccessToken = this.$store.getters['user/getToken']
+      if (this.socket && this.isSocketConnected && newAccessToken) {
+        this.isSocketAuthenticated = false
+        console.log('[SOCKET] Re-authenticating socket after profile switch')
+        this.socket.emit('auth', newAccessToken)
+      }
+
+      // Reload libraries and tasks for the new user
+      await this.$store.dispatch('libraries/load')
+      this.loadTasks()
+
+      const targetLibraryId = this.$store.state.libraries.currentLibraryId
+      if (!targetLibraryId) {
+        if (this.$store.getters['user/getIsRoot']) {
+          if (this.$route.path !== '/config/libraries') {
+            this.$router.replace('/config/libraries')
+          }
+        } else {
+          this.$router.replace('/oops?message=No libraries available')
+        }
+      } else {
+        await this.$store.dispatch('libraries/fetch', targetLibraryId)
+        const targetPath = `/library/${targetLibraryId}`
+        if (this.$route.path !== targetPath) {
+          this.$router.replace(targetPath)
+        }
       }
     },
     updateSocketConnectionToast(content, type, timeout) {
@@ -618,6 +666,10 @@ export default {
     this.resize()
     this.$eventBus.$on('change-lang', this.changeLanguage)
     this.$eventBus.$on('token_refreshed', this.tokenRefreshed)
+    this.$eventBus.$on('profile_switched', this.profileSwitched)
+    if (this.user?.id) {
+      saveProfileSession(this.user, { accessToken: this.$store.getters['user/getToken'] })
+    }
     window.addEventListener('resize', this.resize)
     window.addEventListener('keydown', this.keyDown)
 
@@ -642,6 +694,7 @@ export default {
   beforeDestroy() {
     this.$eventBus.$off('change-lang', this.changeLanguage)
     this.$eventBus.$off('token_refreshed', this.tokenRefreshed)
+    this.$eventBus.$off('profile_switched', this.profileSwitched)
     window.removeEventListener('resize', this.resize)
     window.removeEventListener('keydown', this.keyDown)
   }
