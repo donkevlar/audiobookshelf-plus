@@ -23,6 +23,16 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.25] — 2026-12-09
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.25` (`donkevlar/audiobookshelf:2.38.0-epub3.25`)
+
+### Fixed
+- **Corrupted Audible Promo-Reel Album Tags (`server/scanner/AudioFileScanner.js`):** Ignore `tagAlbum` / `tagTitle` values starting with `http://`/`https://` or containing `|adbl|` (e.g., Audible promo video URLs embedded by Libation/Audible in `.m4b` album tags) so the scanner automatically falls back to `tagTitle` or the folder-parsed title.
+
+---
+
 ## [v2.38.0+epub3.24] — 2026-12-09
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

@@ -280,9 +280,16 @@ class AudioFileScanner {
     MetadataMapArray.forEach((mapping) => {
       let value = audioFileMetaTags[mapping.tag]
       let isAltTag = false
+      if (mapping.key === 'title' && this.isCorruptedTitleTag(value)) {
+        libraryScan?.addLog(LogLevel.WARN, `Ignoring corrupted ${mapping.tag} value "${value.slice(0, 80)}..." in favor of ${mapping.altTag || 'folder title'}`)
+        value = null
+      }
       if (!value && mapping.altTag) {
         value = audioFileMetaTags[mapping.altTag]
         isAltTag = true
+      }
+      if (mapping.key === 'title' && this.isCorruptedTitleTag(value)) {
+        value = null
       }
 
       if (value && typeof value === 'string') {
@@ -349,6 +356,23 @@ class AudioFileScanner {
     if (chapters.length) {
       bookMetadata.chapters = chapters
     }
+  }
+
+  /**
+   * Detect corrupted Audible/Libation promo-reel values stuffed into title/album tags
+   * (e.g. "https://m.media-amazon.com/images/I/....mp4 |adbl| ...") so the scanner
+   * falls back to altTag (tagTitle) or the folder-parsed title.
+   *
+   * @param {any} value
+   * @returns {boolean}
+   */
+  isCorruptedTitleTag(value) {
+    if (!value || typeof value !== 'string') return false
+    const trimmed = value.trim()
+    if (!trimmed) return false
+    if (/^https?:\/\//i.test(trimmed)) return true
+    if (trimmed.toLowerCase().includes('|adbl|')) return true
+    return false
   }
 
   /**

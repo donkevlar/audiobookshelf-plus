@@ -6,6 +6,19 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.38.0+epub3.25',
+    version: '2.38.0+epub3.25',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-09T17:00:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.38.0\` (last merged commit [\`625b8542\`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+
+### Fixed
+- **Corrupted Audible Album Tags:** Ignore \`http(s)://\` or \`|adbl|\` promo-reel URLs in \`.m4b\` album tags during scanning so books automatically fall back to \`tagTitle\` or the folder title.`
+  },
+  {
     name: 'v2.38.0+epub3.24',
     version: '2.38.0+epub3.24',
     isFork: true,
