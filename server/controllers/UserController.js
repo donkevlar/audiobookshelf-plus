@@ -23,59 +23,6 @@ class UserController {
   constructor() {}
 
   /**
-   * PATCH: /api/users/:id/parental-access
-   * Admin endpoint to explicitly allow, block, or reset a single library item for a restricted/kid user.
-   * Body: { libraryItemId: string, mode: 'allow' | 'block' | 'default' }
-   *
-   * @param {UserControllerRequest} req
-   * @param {Response} res
-   */
-  async updateParentalItemAccess(req, res) {
-    if (!req.user.isAdminOrUp) return res.sendStatus(403)
-    const user = req.reqUser
-    if (!user || user.isAdminOrUp) {
-      return res.status(400).send('Parental item overrides only apply to non-admin users')
-    }
-
-    const libraryItemId = typeof req.body?.libraryItemId === 'string' ? req.body.libraryItemId.trim() : ''
-    const mode = req.body?.mode
-    if (!libraryItemId || !['allow', 'block', 'default'].includes(mode)) {
-      return res.status(400).send('Invalid request: libraryItemId and mode ("allow", "block", or "default") are required')
-    }
-
-    const currentPc = normalizeParentalControls(user.extraData?.parentalControls)
-    const allowedItemIds = currentPc.allowedItemIds.filter((id) => id !== libraryItemId)
-    const blockedItemIds = currentPc.blockedItemIds.filter((id) => id !== libraryItemId)
-
-    if (mode === 'allow') {
-      allowedItemIds.push(libraryItemId)
-      currentPc.enabled = true
-    } else if (mode === 'block') {
-      blockedItemIds.push(libraryItemId)
-      currentPc.enabled = true
-    }
-
-    currentPc.allowedItemIds = allowedItemIds
-    currentPc.blockedItemIds = blockedItemIds
-
-    const nextExtra = { ...(user.extraData || {}), parentalControls: currentPc }
-    user.extraData = nextExtra
-    user.changed('extraData', true)
-    await user.save()
-
-    const userJson = user.toOldJSONForBrowser()
-    SocketAuthority.clientEmitter(req.user.id, 'user_updated', userJson)
-    if (user.id !== req.user.id) {
-      SocketAuthority.clientEmitter(user.id, 'user_updated', userJson)
-    }
-
-    res.json({
-      success: true,
-      user: userJson
-    })
-  }
-
-  /**
    *
    * @param {RequestWithUser} req
    * @param {Response} res

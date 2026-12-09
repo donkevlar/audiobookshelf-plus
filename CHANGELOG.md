@@ -23,6 +23,16 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.38.0+epub3.26] — 2026-12-09
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.38.0-epub3.26` (`donkevlar/audiobookshelf:2.38.0-epub3.26`)
+
+### Fixed
+- **CI Lint / Duplicate Method (`server/controllers/UserController.js`):** Removed duplicate `updateParentalItemAccess` class method that was failing ESLint (`no-dupe-class-members`) in GitHub Actions.
+
+---
+
 ## [v2.38.0+epub3.25] — 2026-12-09
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))
