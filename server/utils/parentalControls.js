@@ -123,7 +123,8 @@ function getUserParentalControls(user) {
   if (!user || user.type === 'root' || user.type === 'admin') {
     return normalizeParentalControls(null)
   }
-  return normalizeParentalControls(user.extraData?.parentalControls)
+  const extraData = user.dataValues !== undefined || Object.prototype.hasOwnProperty.call(user, 'extraData') ? user.extraData : null
+  return normalizeParentalControls(extraData?.parentalControls)
 }
 
 /**

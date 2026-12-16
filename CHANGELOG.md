@@ -23,6 +23,18 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.39.0+epub3.1] — 2026-12-15
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.39.0` (last merged upstream commit: [`113bf039`](https://github.com/advplyr/audiobookshelf/commit/113bf039))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.39.0-epub3.1` (`donkevlar/audiobookshelf:2.39.0-epub3.1`)
+
+### Merged from Upstream (`v2.39.0` + post-release fixes through `113bf039`)
+- **Security & Access Control:** Scoped Socket.IO events (`item_removed`, `author_*`, `series_removed`, `library_removed`, `stream_reset`, podcast downloads, and task lists/events) by user permissions; validated user ownership on local session sync, `createEreader` permissions, root OpenID unlink protection, UUID/NUL-byte checks, multi-pass HTML sanitization, and ebook cover image extension validation.
+- **Crash & Bug Fixes:** Hardened `/logout` against non-string `"j:"` refresh cookies (preserving background profile sign-out), fixed share endpoint start-time crash, and skipped `urlencoded` body parsing for `/internal-api` routes.
+- **Podcasts & Performance:** Added podcast episode batch endpoints (`get`, `update`, `delete`, `download`) and split podcast episode loading in `LibraryItem.findAllExpandedWhere` to avoid repeating `libraryFiles` per row in SQLite.
+
+---
+
 ## [v2.38.0+epub3.26] — 2026-12-09
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.38.0` (last merged upstream commit: [`625b8542`](https://github.com/advplyr/audiobookshelf/commit/625b8542))

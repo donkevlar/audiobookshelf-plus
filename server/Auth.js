@@ -491,9 +491,10 @@ class Auth {
      * Use ?allDevices=1 to destroy every session for this user instead of just the current one
      */
     router.post('/logout', async (req, res) => {
-      // Refresh token can alternatively be sent in the header (e.g. mobile or background profile sign-out)
-      const headerRefreshToken = req.headers['x-refresh-token']
-      const cookieRefreshToken = req.cookies.refresh_token
+      // Refresh token can alternatively be sent in the header (e.g. mobile or background profile sign-out).
+      // cookie-parser turns a "j:" cookie into an object, which must not be queried as a token.
+      const headerRefreshToken = typeof req.headers['x-refresh-token'] === 'string' ? req.headers['x-refresh-token'] : null
+      const cookieRefreshToken = typeof req.cookies.refresh_token === 'string' ? req.cookies.refresh_token : null
       const isBackgroundSessionLogout = Boolean(headerRefreshToken && cookieRefreshToken && headerRefreshToken !== cookieRefreshToken)
       const refreshToken = headerRefreshToken || cookieRefreshToken
       const allDevices = req.query.allDevices === '1'

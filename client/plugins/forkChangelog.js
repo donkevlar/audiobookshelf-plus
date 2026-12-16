@@ -1,10 +1,25 @@
 export const UPSTREAM_BASE = {
-  version: '2.38.0',
-  commit: '625b8542',
-  url: 'https://github.com/advplyr/audiobookshelf/commit/625b8542'
+  version: '2.39.0',
+  commit: '113bf039',
+  url: 'https://github.com/advplyr/audiobookshelf/commit/113bf039'
 }
 
 export const forkReleases = [
+  {
+    name: 'v2.39.0+epub3.1',
+    version: '2.39.0+epub3.1',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-16T03:15:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.39.0\` (last merged commit [\`113bf039\`](https://github.com/advplyr/audiobookshelf/commit/113bf039))
+
+### Merged from Upstream
+- **Security & Access Control:** Scoped Socket.IO events by library/user access, local session sync user checks, \`createEreader\` permission checks, root OpenID unlink guard, UUID/NUL-byte validation, multi-pass HTML sanitization, and ebook cover image extension checks.
+- **Crash Fixes:** Hardened \`/logout\` against non-string cookie payloads while preserving background profile sign-out, and fixed share endpoint start-time crash.
+- **Podcasts & Performance:** Added podcast episode batch endpoints and optimized \`LibraryItem.findAllExpandedWhere\` podcast episode loading.`
+  },
   {
     name: 'v2.38.0+epub3.26',
     version: '2.38.0+epub3.26',
