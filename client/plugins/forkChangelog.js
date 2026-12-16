@@ -6,6 +6,20 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.39.0+absplus.3',
+    version: '2.39.0+absplus.3',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-16T15:45:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.39.0\` (last merged commit [\`113bf039\`](https://github.com/advplyr/audiobookshelf/commit/113bf039))
+
+### Added
+- **Read-Along Library Filter:** Added a **Read-Along** option right in the library filter dropdown to quickly filter to EPUB3 Read-Along books (works with progress sorting and collapsed series).
+- **Read-Along Sessions & Stats:** Embedded EPUB3 Read-Along playback now records standard listening sessions via \`POST /api/session/local\` so listening time counts toward overall stats and third-party integrations, plus new **Minutes Read-Along** and **Read-Along Books** stats and session badges.`
+  },
+  {
     name: 'v2.39.0+absplus.2',
     version: '2.39.0+absplus.2',
     isFork: true,

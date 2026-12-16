@@ -201,7 +201,9 @@ class PlaybackSessionManager {
       if (session.displayAuthor == null || session.displayAuthor === '') {
         session.displayAuthor = libraryItem.authorNamesFirstLast
       }
-      session.duration = libraryItem.media.getPlaybackDuration(sessionJson.episodeId)
+      const mediaDuration = libraryItem.media.getPlaybackDuration(sessionJson.episodeId)
+      const epub3Duration = Number(libraryItem.extraData?.epub3File?.duration || libraryItem.media?.ebookFile?.epub3Duration || 0)
+      session.duration = mediaDuration > 0 ? mediaDuration : epub3Duration > 0 ? epub3Duration : Number(sessionJson.duration) || 0
 
       Logger.debug(`[PlaybackSessionManager] Inserting new session for "${session.displayTitle}" (${session.id})`)
       await Database.createPlaybackSession(session)
@@ -235,6 +237,23 @@ class PlaybackSessionManager {
       progressSynced: false
     }
 
+    const progressUpdatePayload = {
+      libraryItemId: libraryItem.id,
+      episodeId: session.episodeId,
+      ...session.mediaProgressObject,
+      markAsFinishedPercentComplete: library.librarySettings.markAsFinishedPercentComplete,
+      markAsFinishedTimeRemaining: library.librarySettings.markAsFinishedTimeRemaining
+    }
+    if (sessionJson.ebookLocation) {
+      progressUpdatePayload.ebookLocation = sessionJson.ebookLocation
+    }
+    if (typeof sessionJson.ebookProgress === 'number' && Number.isFinite(sessionJson.ebookProgress)) {
+      progressUpdatePayload.ebookProgress = sessionJson.ebookProgress
+    }
+    if (sessionJson.isFinished === true) {
+      progressUpdatePayload.isFinished = true
+    }
+
     const mediaItemId = session.episodeId || libraryItem.media.id
     let userProgressForItem = user.getMediaProgress(mediaItemId)
     if (userProgressForItem) {
@@ -242,13 +261,7 @@ class PlaybackSessionManager {
         Logger.info(`[PlaybackSessionManager] Not updating progress for "${session.displayTitle}" because it has been updated more recently (${userProgressForItem.updatedAt.valueOf()} > ${session.updatedAt}) (incoming currentTime: ${session.currentTime}) (current currentTime: ${userProgressForItem.currentTime})`)
       } else {
         Logger.info(`[PlaybackSessionManager] Updating progress for "${session.displayTitle}" with current time ${session.currentTime} (previously ${userProgressForItem.currentTime})`)
-        const updateResponse = await user.createUpdateMediaProgressFromPayload({
-          libraryItemId: libraryItem.id,
-          episodeId: session.episodeId,
-          ...session.mediaProgressObject,
-          markAsFinishedPercentComplete: library.librarySettings.markAsFinishedPercentComplete,
-          markAsFinishedTimeRemaining: library.librarySettings.markAsFinishedTimeRemaining
-        })
+        const updateResponse = await user.createUpdateMediaProgressFromPayload(progressUpdatePayload)
         result.progressSynced = !!updateResponse.mediaProgress
         if (result.progressSynced) {
           userProgressForItem = updateResponse.mediaProgress
@@ -256,13 +269,7 @@ class PlaybackSessionManager {
       }
     } else {
       Logger.info(`[PlaybackSessionManager] Creating new media progress for media item "${session.displayTitle}"`)
-      const updateResponse = await user.createUpdateMediaProgressFromPayload({
-        libraryItemId: libraryItem.id,
-        episodeId: session.episodeId,
-        ...session.mediaProgressObject,
-        markAsFinishedPercentComplete: library.librarySettings.markAsFinishedPercentComplete,
-        markAsFinishedTimeRemaining: library.librarySettings.markAsFinishedTimeRemaining
-      })
+      const updateResponse = await user.createUpdateMediaProgressFromPayload(progressUpdatePayload)
       result.progressSynced = !!updateResponse.mediaProgress
       if (result.progressSynced) {
         userProgressForItem = updateResponse.mediaProgress

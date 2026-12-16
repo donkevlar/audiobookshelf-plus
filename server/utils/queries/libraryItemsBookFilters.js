@@ -82,6 +82,21 @@ module.exports = {
   },
 
   /**
+   * Build SQLite WHERE predicate matching books with valid EPUB3 Read-Along
+   * (SMIL media overlays + embedded audio), either linked via extraData.epub3File
+   * or stored as primary book.ebookFile.
+   *
+   * @param {string} [libraryItemAlias='`libraryItem`']
+   * @param {string} [bookAlias='`book`']
+   * @returns {string}
+   */
+  buildReadAlongWhereSql(libraryItemAlias = '`libraryItem`', bookAlias = '`book`') {
+    const validLinkedEpub3Sql = `(COALESCE(json_valid(${libraryItemAlias}.extraData), 0) = 1 AND COALESCE(json_extract(${libraryItemAlias}.extraData, '$.epub3File.isEpub3'), 0) = 1 AND COALESCE(json_extract(${libraryItemAlias}.extraData, '$.epub3File.hasMediaOverlays'), 0) = 1 AND COALESCE(json_extract(${libraryItemAlias}.extraData, '$.epub3File.hasEmbeddedAudio'), 0) = 1)`
+    const validEbookEpub3Sql = `(COALESCE(json_valid(${bookAlias}.ebookFile), 0) = 1 AND COALESCE(json_extract(${bookAlias}.ebookFile, '$.hasMediaOverlays'), 0) = 1 AND COALESCE(json_extract(${bookAlias}.ebookFile, '$.hasEmbeddedAudio'), 0) = 1)`
+    return `(${validLinkedEpub3Sql} OR ${validEbookEpub3Sql})`
+  },
+
+  /**
    * Get where options for Book model
    * @param {string} group
    * @param {[string]} value
@@ -660,6 +675,10 @@ module.exports = {
     let { mediaWhere, replacements } = this.getMediaGroupQuery(filterGroup, filterValue)
     let bookWhere = Array.isArray(mediaWhere) ? mediaWhere : [mediaWhere]
 
+    if (filterGroup === 'read-along') {
+      bookWhere.push(Sequelize.literal(this.buildReadAlongWhereSql('`libraryItem`', '`book`')))
+    }
+
     // User permissions
     const userPermissionBookWhere = this.getUserPermissionBookWhereQuery(user)
     replacements = { ...replacements, ...userPermissionBookWhere.replacements }
@@ -679,6 +698,10 @@ module.exports = {
         } else if (filterGroup === 'missing' && filterValue === 'authors') {
           seriesWhere = {
             ['$books.authors.id$']: null
+          }
+        } else if (filterGroup === 'read-along') {
+          seriesBookWhere = {
+            [Sequelize.Op.and]: [Sequelize.literal(this.buildReadAlongWhereSql('`books->libraryItem`', '`books`')), ...userPermissionBookWhere.bookWhere]
           }
         } else {
           seriesBookWhere = bookWhere
@@ -1678,7 +1701,8 @@ module.exports = {
    * @returns {Promise<{ totalSize:number, totalDuration:number, numAudioFiles:number, totalItems:number}>}
    */
   async getBookLibraryStats(libraryId) {
-    const [statResults] = await Database.sequelize.query(`SELECT SUM(li.size) AS totalSize, SUM(b.duration) AS totalDuration, SUM(json_array_length(b.audioFiles)) AS numAudioFiles, COUNT(*) AS totalItems FROM libraryItems li, books b WHERE b.id = li.mediaId AND li.libraryId = :libraryId;`, {
+    const readAlongSql = this.buildReadAlongWhereSql('li', 'b')
+    const [statResults] = await Database.sequelize.query(`SELECT SUM(li.size) AS totalSize, SUM(b.duration) AS totalDuration, SUM(json_array_length(b.audioFiles)) AS numAudioFiles, COUNT(*) AS totalItems, SUM(CASE WHEN ${readAlongSql} THEN 1 ELSE 0 END) AS numReadAlongBooks FROM libraryItems li, books b WHERE b.id = li.mediaId AND li.libraryId = :libraryId;`, {
       replacements: {
         libraryId
       }
@@ -1687,7 +1711,8 @@ module.exports = {
       totalSize: statResults?.[0]?.totalSize || 0,
       totalDuration: statResults?.[0]?.totalDuration || 0,
       numAudioFiles: statResults?.[0]?.numAudioFiles || 0,
-      totalItems: statResults?.[0]?.totalItems || 0
+      totalItems: statResults?.[0]?.totalItems || 0,
+      numReadAlongBooks: statResults?.[0]?.numReadAlongBooks || 0
     }
   },
 

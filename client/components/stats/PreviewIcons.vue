@@ -39,6 +39,14 @@
         <p class="text-xs md:text-sm text-white/80">{{ $strings.LabelStatsAudioTracks }}</p>
       </div>
     </div>
+
+    <nuxt-link v-if="isBookLibrary && numReadAlongBooks > 0" :to="`/library/${currentLibraryId}/bookshelf?filter=read-along`" class="flex p-2 hover:text-yellow-300 transition-colors">
+      <span class="material-symbols text-5xl pt-1">menu_book</span>
+      <div class="px-1">
+        <p class="text-4.5xl leading-none font-bold">{{ $formatNumber(numReadAlongBooks) }}</p>
+        <p class="text-xs md:text-sm text-white/80">{{ $strings.LabelStatsReadAlongBooks || 'Read-Along Books' }}</p>
+      </div>
+    </nuxt-link>
   </div>
 </template>
 
@@ -69,8 +77,14 @@ export default {
     totalAuthors() {
       return this.libraryStats?.totalAuthors || 0
     },
+    currentLibraryId() {
+      return this.$store.state.libraries.currentLibraryId
+    },
     numAudioTracks() {
       return this.libraryStats?.numAudioTracks || 0
+    },
+    numReadAlongBooks() {
+      return this.libraryStats?.numReadAlongBooks || 0
     },
     totalDuration() {
       return this.libraryStats?.totalDuration || 0

@@ -23,6 +23,17 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.39.0+absplus.3] — 2026-12-16
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.39.0` (last merged upstream commit: [`113bf039`](https://github.com/advplyr/audiobookshelf/commit/113bf039))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.39.0-absplus.3` (`donkevlar/audiobookshelf:2.39.0-absplus.3`)
+
+### Added
+- **Read-Along Library Filter (`filter=read-along`):** Added a top-level **Read-Along** option directly in the library filter menu (below **Ebooks**, gated by the user's EPUB3 Read-Along permission) with full SQLite support for linked EPUB3s, primary `ebookFile` EPUB3s, progress sorting, and collapsed series.
+- **Read-Along Playback Sessions & Listening Stats:** Embedded EPUB3 Read-Along playback now syncs standard `PlaybackSession` rows (`mediaPlayer: 'epub3-read-along'`) via `POST /api/session/local` (including EPUB3 duration fallback for standalone items and `ebookLocation`/`ebookProgress` passthrough), so Read-Along listening time is automatically included in `totalTime`, `days`, `recentSessions`, and third-party integrations without schema changes. Added additive `readAlongTime`, `readAlongToday`, `readAlongSessions` fields to `/api/me/listening-stats` & `/api/users/:id/listening-stats`, `numReadAlongBooks` to `/api/libraries/:id/stats`, and **Minutes Read-Along** / **Read-Along Books** tiles + session badges in the Stats and Sessions UIs.
+
+---
+
 ## [v2.39.0+absplus.2] — 2026-12-15
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.39.0` (last merged upstream commit: [`113bf039`](https://github.com/advplyr/audiobookshelf/commit/113bf039))

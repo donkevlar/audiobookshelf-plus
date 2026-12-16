@@ -570,6 +570,9 @@ class ApiRouter {
     const listeningSessions = await this.getUserListeningSessionsHelper(userId)
     const listeningStats = {
       totalTime: 0,
+      readAlongTime: 0,
+      readAlongToday: 0,
+      readAlongSessions: 0,
       items: {},
       days: {},
       dayOfWeek: {},
@@ -580,6 +583,15 @@ class ApiRouter {
       let sessionTimeListening = s.timeListening
       if (typeof sessionTimeListening == 'string') {
         sessionTimeListening = Number(sessionTimeListening)
+      }
+      if (!Number.isFinite(sessionTimeListening)) {
+        sessionTimeListening = 0
+      }
+
+      const isReadAlong = s.mediaPlayer === 'epub3-read-along'
+      if (isReadAlong) {
+        listeningStats.readAlongTime += sessionTimeListening
+        listeningStats.readAlongSessions += 1
       }
 
       if (s.dayOfWeek) {
@@ -592,6 +604,9 @@ class ApiRouter {
 
         if (s.date === today) {
           listeningStats.today += sessionTimeListening
+          if (isReadAlong) {
+            listeningStats.readAlongToday += sessionTimeListening
+          }
         }
       }
       if (!listeningStats.items[s.libraryItemId]) {

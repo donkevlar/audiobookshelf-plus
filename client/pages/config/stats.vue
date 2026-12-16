@@ -4,7 +4,7 @@
     <stats-year-in-review-banner v-if="showYearInReviewBanner" />
 
     <app-settings-content :header-text="$strings.HeaderYourStats" class="mb-4!">
-      <div class="flex justify-center">
+      <div class="flex flex-wrap justify-center">
         <div class="flex p-2">
           <div class="hidden sm:block">
             <span class="hidden sm:block material-symbols text-5xl lg:text-6xl">auto_stories</span>
@@ -34,6 +34,16 @@
             <p class="text-xs md:text-sm text-white/80">{{ $strings.LabelStatsMinutesListening }}</p>
           </div>
         </div>
+
+        <div v-if="userCanAccessEpub3ReadAlong || totalMinutesReadAlong > 0" class="flex p-2">
+          <div class="hidden sm:block">
+            <span class="material-symbols text-5xl lg:text-6xl">menu_book</span>
+          </div>
+          <div class="px-1">
+            <p class="text-4xl md:text-5xl font-bold">{{ $formatNumber(totalMinutesReadAlong) }}</p>
+            <p class="text-xs md:text-sm text-white/80">{{ $strings.LabelStatsMinutesReadAlong || 'Minutes Read-Along' }}</p>
+          </div>
+        </div>
       </div>
       <div class="flex flex-col md:flex-row overflow-hidden max-w-full">
         <stats-daily-listening-chart :listening-stats="listeningStats" class="origin-top-left transform scale-75 lg:scale-100" />
@@ -50,7 +60,10 @@
                 <p class="text-sm text-white/70 w-8">{{ index + 1 }}.&nbsp;</p>
                 <div class="w-56">
                   <p class="text-sm text-white/80 truncate">{{ item.mediaMetadata ? item.mediaMetadata.title : '' }}</p>
-                  <p class="text-xs text-white/50">{{ $dateDistanceFromNow(item.updatedAt) }}</p>
+                  <p class="text-xs text-white/50">
+                    {{ $dateDistanceFromNow(item.updatedAt) }}
+                    <span v-if="item.mediaPlayer === 'epub3-read-along'" class="ml-1 px-1 py-0.5 rounded bg-yellow-400/20 text-yellow-300 text-[10px] font-semibold uppercase tracking-wide">{{ $strings.LabelEpub3ReadAlong || 'Read-Along' }}</span>
+                  </p>
                 </div>
                 <div class="grow" />
                 <div class="w-18 text-right">
@@ -89,6 +102,9 @@ export default {
     isAdminOrUp() {
       return this.$store.getters['user/getIsAdminOrUp']
     },
+    userCanAccessEpub3ReadAlong() {
+      return this.$store.getters['user/getUserCanAccessEpub3ReadAlong']
+    },
     user() {
       return this.$store.state.user.user
     },
@@ -111,6 +127,10 @@ export default {
     totalMinutesListening() {
       if (!this.listeningStats) return 0
       return Math.round(this.listeningStats.totalTime / 60)
+    },
+    totalMinutesReadAlong() {
+      if (!this.listeningStats) return 0
+      return Math.round((this.listeningStats.readAlongTime || 0) / 60)
     },
     totalDaysListened() {
       if (!this.listeningStats) return 0

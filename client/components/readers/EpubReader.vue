@@ -480,6 +480,15 @@ export default {
       hasPlayedEmbedded: false,
       lastProgressSyncTs: 0,
 
+      // Embedded Read-Along PlaybackSession tracking (synced via POST /api/session/local)
+      readAlongSessionId: null,
+      readAlongSessionStartTime: 0,
+      readAlongSessionStartedAt: 0,
+      readAlongSessionDate: null,
+      readAlongTimeListening: 0,
+      readAlongLastTickAt: 0,
+      readAlongLastSyncedTimeListening: 0,
+
       // Audiobook sync polling timer & iframe listener cleanup
       audiobookPollTimer: null,
       lastAudiobookTime: 0,
@@ -1464,9 +1473,13 @@ export default {
       }
 
       const now = Date.now()
-      if (this.embeddedPlaying && this.hasPlayedEmbedded && now - this.lastProgressSyncTs >= 10000) {
-        this.lastProgressSyncTs = now
-        this.syncUnifiedProgress(globalTime)
+      if (this.embeddedPlaying && this.hasPlayedEmbedded) {
+        this.accumulateReadAlongListeningTime(now)
+        if (now - this.lastProgressSyncTs >= 10000) {
+          this.lastProgressSyncTs = now
+          this.syncUnifiedProgress(globalTime)
+          this.syncReadAlongSession(globalTime)
+        }
       }
     },
 
@@ -1476,26 +1489,37 @@ export default {
       if (nextTrack) {
         await this.seekEmbeddedToGlobalTime(nextTrack.startOffset, true)
       } else {
+        this.accumulateReadAlongListeningTime()
+        this.readAlongLastTickAt = 0
         this.embeddedPlaying = false
         this.syncUnifiedProgress(this.overlaySync.totalDuration, { isFinished: true })
+        this.syncReadAlongSession(this.overlaySync.totalDuration, { isFinished: true })
       }
     },
 
     onEmbeddedPlay() {
       this.embeddedPlaying = true
       this.hasPlayedEmbedded = true
-      this.lastProgressSyncTs = Date.now()
+      const now = Date.now()
+      this.lastProgressSyncTs = now
+      this.ensureReadAlongSession(this.embeddedCurrentTime, now)
+      this.readAlongLastTickAt = now
     },
 
     onEmbeddedPause() {
+      this.accumulateReadAlongListeningTime()
+      this.readAlongLastTickAt = 0
       this.embeddedPlaying = false
       if (this.hasPlayedEmbedded) {
         this.syncUnifiedProgress(this.embeddedCurrentTime)
+        this.syncReadAlongSession(this.embeddedCurrentTime)
       }
     },
 
     onEmbeddedAudioError() {
       if (this.isDestroyed || this.isSwitchingTrack) return
+      this.accumulateReadAlongListeningTime()
+      this.readAlongLastTickAt = 0
       this.embeddedPlaying = false
       this.loadingEmbeddedTrack = false
     },
@@ -1952,6 +1976,104 @@ export default {
       this.iframeClickHandlers.delete(view)
     },
 
+    generateReadAlongSessionId() {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID()
+      }
+      const bytes = new Uint8Array(16)
+      if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        crypto.getRandomValues(bytes)
+      } else {
+        for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256)
+      }
+      bytes[6] = (bytes[6] & 0x0f) | 0x40
+      bytes[8] = (bytes[8] & 0x3f) | 0x80
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+    },
+
+    getLocalDateParts(ts = Date.now()) {
+      const d = new Date(ts)
+      const yyyy = d.getFullYear()
+      const mm = String(d.getMonth() + 1).padStart(2, '0')
+      const dd = String(d.getDate()).padStart(2, '0')
+      const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+      return {
+        dateStr: `${yyyy}-${mm}-${dd}`,
+        dayOfWeek: days[d.getDay()]
+      }
+    },
+
+    ensureReadAlongSession(startTime = 0, now = Date.now()) {
+      const { dateStr } = this.getLocalDateParts(now)
+      if (!this.readAlongSessionId || this.readAlongSessionDate !== dateStr) {
+        this.readAlongSessionId = this.generateReadAlongSessionId()
+        this.readAlongSessionStartTime = Number(startTime) || 0
+        this.readAlongSessionStartedAt = now
+        this.readAlongSessionDate = dateStr
+        this.readAlongTimeListening = 0
+        this.readAlongLastSyncedTimeListening = 0
+      }
+    },
+
+    accumulateReadAlongListeningTime(now = Date.now()) {
+      if (!this.embeddedPlaying || this.activeAudioSource !== 'embedded') return
+      if (this.readAlongLastTickAt > 0) {
+        const deltaSec = (now - this.readAlongLastTickAt) / 1000
+        if (deltaSec > 0 && deltaSec <= 5) {
+          this.readAlongTimeListening += deltaSec
+        }
+      }
+      this.readAlongLastTickAt = now
+    },
+
+    syncReadAlongSession(currentTime, { isFinished = false, force = false } = {}) {
+      if (!this.keepProgress || !this.overlaySync || this.activeAudioSource !== 'embedded') return
+      if (this.isDestroyed && !force) return
+      if (!this.libraryItemId || !this.readAlongSessionId) return
+
+      const timeListening = Math.round(this.readAlongTimeListening)
+      if (timeListening < 1) return
+      if (!force && !isFinished && timeListening <= this.readAlongLastSyncedTimeListening) return
+
+      const now = Date.now()
+      const { dateStr, dayOfWeek } = this.getLocalDateParts(now)
+      const duration = this.overlaySync.totalDuration || 0
+      const progress = isFinished ? 1 : this.overlaySync.getProgressForTime(currentTime)
+      const cfi = this.rendition?.location?.start?.cfi || null
+      const ebookPct = this.rendition?.location?.end?.percentage || (progress > 0 ? progress : null)
+      const media = this.libraryItem?.media || {}
+      const metadata = media.metadata || {}
+
+      const payload = {
+        id: this.readAlongSessionId,
+        libraryItemId: this.libraryItemId,
+        libraryId: this.libraryItem?.libraryId || null,
+        mediaType: 'book',
+        displayTitle: metadata.title || '',
+        displayAuthor: (metadata.authors || []).map((a) => a.name).join(', '),
+        coverPath: media.coverPath || null,
+        duration,
+        playMethod: 0,
+        mediaPlayer: 'epub3-read-along',
+        startTime: Number(this.readAlongSessionStartTime) || 0,
+        currentTime: Number(currentTime) || 0,
+        timeListening,
+        date: dateStr,
+        dayOfWeek,
+        startedAt: this.readAlongSessionStartedAt || now,
+        updatedAt: now
+      }
+      if (cfi) payload.ebookLocation = cfi
+      if (ebookPct != null) payload.ebookProgress = ebookPct
+      if (isFinished) payload.isFinished = true
+
+      this.readAlongLastSyncedTimeListening = timeListening
+      this.$axios.$post('/api/session/local', payload, { progress: false }).catch((error) => {
+        console.warn('[EpubReader] syncReadAlongSession failed', error)
+      })
+    },
+
     syncUnifiedProgress(currentTime, { isFinished = false } = {}) {
       if (!this.keepProgress || !this.overlaySync || this.isDestroyed) return
       const duration = this.overlaySync.totalDuration || 0
@@ -2222,6 +2344,11 @@ export default {
         this.$refs.epub3Audio.removeAttribute('src')
         this.$refs.epub3Audio.load()
       } catch {}
+    }
+    if (this.activeAudioSource === 'embedded' && this.hasPlayedEmbedded) {
+      this.accumulateReadAlongListeningTime()
+      this.readAlongLastTickAt = 0
+      this.syncReadAlongSession(this.embeddedCurrentTime, { force: true })
     }
     if (this.activeAudioSource === 'embedded' && this.hasPlayedEmbedded && this.embeddedCurrentTime > 0) {
       const duration = this.overlaySync?.totalDuration || 0

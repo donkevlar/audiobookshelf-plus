@@ -97,6 +97,9 @@ export default {
     userCanAccessExplicitContent() {
       return this.$store.getters['user/getUserCanAccessExplicitContent']
     },
+    userCanAccessEpub3ReadAlong() {
+      return this.$store.getters['user/getUserCanAccessEpub3ReadAlong']
+    },
     libraryMediaType() {
       return this.$store.getters['libraries/getCurrentLibraryMediaType']
     },
@@ -241,6 +244,15 @@ export default {
           value: 'ebooks',
           sublist: true
         },
+        ...(this.userCanAccessEpub3ReadAlong
+          ? [
+              {
+                text: this.$strings.LabelEpub3ReadAlong || 'Read-Along',
+                value: 'read-along',
+                sublist: false
+              }
+            ]
+          : []),
         {
           text: this.$strings.LabelAbridged,
           value: 'abridged',

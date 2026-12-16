@@ -1275,6 +1275,7 @@ class LibraryController {
       stats.totalSize = bookStats.totalSize
       stats.totalDuration = bookStats.totalDuration
       stats.numAudioTracks = bookStats.numAudioFiles
+      stats.numReadAlongBooks = bookStats.numReadAlongBooks || 0
     } else {
       const [largestItems, genres, podcastStats, longestPodcasts] = await Promise.all([
         libraryItemFilters.getLargestItems(req.library.id, 10),

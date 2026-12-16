@@ -564,4 +564,221 @@ describe('Database Performance Optimizations', function () {
     expect(cleared).to.be.null
     expect(li.toOldJSONMinified().serverRating).to.be.null
   })
+
+  it('filters library items by read-along across linked EPUB3, primary ebookFile, progress sort, and collapsed series', async function () {
+    const mist1Li = await Database.libraryItemModel.findByPk(bookIds.mist1.liId)
+    const mist2Li = await Database.libraryItemModel.findByPk(bookIds.mist2.liId)
+    const unstarted1Li = await Database.libraryItemModel.findByPk(bookIds.unstarted1.liId)
+    const hailmaryBook = await Database.bookModel.findByPk(bookIds.hailmary.bookId)
+    const unstarted2Book = await Database.bookModel.findByPk(bookIds.unstarted2.bookId)
+
+    const prevMist1Extra = mist1Li.extraData
+    const prevMist2Extra = mist2Li.extraData
+    const prevUnstarted1Extra = unstarted1Li.extraData
+    const prevHailmaryEbook = hailmaryBook.ebookFile
+    const prevUnstarted2Ebook = unstarted2Book.ebookFile
+
+    try {
+      await mist1Li.update({
+        extraData: { ...(prevMist1Extra || {}), epub3File: { isEpub3: true, hasMediaOverlays: true, hasEmbeddedAudio: true } }
+      })
+      await mist2Li.update({
+        extraData: { ...(prevMist2Extra || {}), epub3File: { isEpub3: true, hasMediaOverlays: true, hasEmbeddedAudio: true } }
+      })
+      // Incomplete linked EPUB3 (no embedded audio) should NOT match
+      await unstarted1Li.update({
+        extraData: { ...(prevUnstarted1Extra || {}), epub3File: { isEpub3: true, hasMediaOverlays: true, hasEmbeddedAudio: false } }
+      })
+      // Primary ebookFile with EPUB3 read-along SHOULD match
+      await hailmaryBook.update({
+        ebookFile: { ebookFormat: 'epub', hasMediaOverlays: true, hasEmbeddedAudio: true, metadata: { size: 500 } }
+      })
+      // Regular ebook without media overlays should NOT match
+      await unstarted2Book.update({
+        ebookFile: { ebookFormat: 'epub', hasMediaOverlays: false, hasEmbeddedAudio: false, metadata: { size: 300 } }
+      })
+
+      const normalRes = await Database.libraryItemModel.getByFilterAndSort(library, rootUser, {
+        filterBy: 'read-along',
+        sortBy: 'media.metadata.title',
+        sortDesc: false,
+        limit: 20,
+        offset: 0,
+        collapseseries: false,
+        include: [],
+        mediaType: 'book'
+      })
+      expect(normalRes.count).to.equal(3)
+      expect(normalRes.libraryItems.map((i) => i.id).sort()).to.deep.equal([bookIds.mist1.liId, bookIds.mist2.liId, bookIds.hailmary.liId].sort())
+
+      // Progress sort joins mediaProgresses (which also has an extraData column) — must not cause ambiguous column error
+      const progressSortRes = await Database.libraryItemModel.getByFilterAndSort(library, rootUser, {
+        filterBy: 'read-along',
+        sortBy: 'progress',
+        sortDesc: true,
+        limit: 20,
+        offset: 0,
+        collapseseries: false,
+        include: [],
+        mediaType: 'book'
+      })
+      expect(progressSortRes.count).to.equal(3)
+
+      // Collapsed series should collapse mist1 + mist2 into one series entry + hailmary = 2 items
+      const collapsedRes = await Database.libraryItemModel.getByFilterAndSort(library, rootUser, {
+        filterBy: 'read-along',
+        sortBy: 'media.metadata.title',
+        sortDesc: false,
+        limit: 20,
+        offset: 0,
+        collapseseries: true,
+        include: [],
+        mediaType: 'book'
+      })
+      expect(collapsedRes.count).to.equal(2)
+      expect(collapsedRes.libraryItems.map((i) => i.id).sort()).to.deep.equal([bookIds.mist1.liId, bookIds.hailmary.liId].sort())
+
+      // Library stats should report exact numReadAlongBooks
+      const bookStats = await libraryItemsBookFilters.getBookLibraryStats(library.id)
+      expect(bookStats.numReadAlongBooks).to.equal(3)
+    } finally {
+      await mist1Li.update({ extraData: prevMist1Extra })
+      await mist2Li.update({ extraData: prevMist2Extra })
+      await unstarted1Li.update({ extraData: prevUnstarted1Extra })
+      await hailmaryBook.update({ ebookFile: prevHailmaryEbook })
+      await unstarted2Book.update({ ebookFile: prevUnstarted2Ebook })
+    }
+  })
+
+  it('syncs embedded Read-Along sessions via syncLocalSession and aggregates readAlongTime alongside totalTime', async function () {
+    const PlaybackSessionManager = require('../../../server/managers/PlaybackSessionManager')
+    const playbackSessionManager = new PlaybackSessionManager()
+    const ApiRouter = require('../../../server/routers/ApiRouter')
+    const date = require('../../../server/libs/dateAndTime')
+
+    const standaloneBook = await Database.bookModel.findByPk(bookIds.unstarted1.bookId)
+    const standaloneLi = await Database.libraryItemModel.findByPk(bookIds.unstarted1.liId)
+    const prevDuration = standaloneBook.duration
+    const prevExtraData = standaloneLi.extraData
+
+    const audioSessionId = randomUUID()
+    const readAlongSessionId = randomUUID()
+    const todayStr = date.format(new Date(), 'YYYY-MM-DD')
+    const dayOfWeek = date.format(new Date(), 'dddd')
+
+    try {
+      // Simulate a standalone EPUB3 item where book.duration = 0 and duration lives on extraData.epub3File.duration
+      await standaloneBook.update({ duration: 0 })
+      await standaloneLi.update({
+        extraData: {
+          ...(prevExtraData || {}),
+          isEpub3Standalone: true,
+          epub3File: { isEpub3: true, hasMediaOverlays: true, hasEmbeddedAudio: true, duration: 1800 }
+        }
+      })
+
+      const deviceInfo = null
+      const now = Date.now()
+      const fullRootUser = await Database.userModel.getUserById(rootUser.id)
+
+      // 1. Standard audiobook session (300s)
+      const audioRes = await playbackSessionManager.syncLocalSession(
+        fullRootUser,
+        {
+          id: audioSessionId,
+          libraryItemId: bookIds.mist1.liId,
+          mediaType: 'book',
+          playMethod: 0,
+          mediaPlayer: 'html5',
+          startTime: 0,
+          currentTime: 300,
+          timeListening: 300,
+          date: todayStr,
+          dayOfWeek,
+          startedAt: now - 300000,
+          updatedAt: now
+        },
+        deviceInfo
+      )
+      expect(audioRes.success).to.equal(true)
+
+      // 2. Embedded Read-Along session (120s, updated later to 180s) on standalone EPUB3 item
+      const raRes1 = await playbackSessionManager.syncLocalSession(
+        fullRootUser,
+        {
+          id: readAlongSessionId,
+          libraryItemId: bookIds.unstarted1.liId,
+          mediaType: 'book',
+          playMethod: 0,
+          mediaPlayer: 'epub3-read-along',
+          startTime: 0,
+          currentTime: 120,
+          duration: 1800,
+          timeListening: 120,
+          ebookLocation: 'epubcfi(/6/4!/4/2/1:0)',
+          ebookProgress: 0.067,
+          date: todayStr,
+          dayOfWeek,
+          startedAt: now - 120000,
+          updatedAt: now + 1000
+        },
+        deviceInfo
+      )
+      expect(raRes1.success).to.equal(true)
+
+      const raRes2 = await playbackSessionManager.syncLocalSession(
+        fullRootUser,
+        {
+          id: readAlongSessionId,
+          libraryItemId: bookIds.unstarted1.liId,
+          mediaType: 'book',
+          playMethod: 0,
+          mediaPlayer: 'epub3-read-along',
+          startTime: 0,
+          currentTime: 180,
+          duration: 1800,
+          timeListening: 180,
+          ebookLocation: 'epubcfi(/6/4!/4/4/1:0)',
+          ebookProgress: 0.1,
+          date: todayStr,
+          dayOfWeek,
+          startedAt: now - 120000,
+          updatedAt: now + 60000
+        },
+        deviceInfo
+      )
+      expect(raRes2.success).to.equal(true)
+
+      // Verify stored PlaybackSession row has fallback EPUB3 duration and updated listening time
+      const storedRaSession = await Database.getPlaybackSession(readAlongSessionId)
+      expect(storedRaSession).to.not.be.null
+      expect(storedRaSession.duration).to.equal(1800)
+      expect(storedRaSession.timeListening).to.equal(180)
+      expect(storedRaSession.mediaPlayer).to.equal('epub3-read-along')
+
+      // Verify MediaProgress received both audio time and ebookLocation/ebookProgress
+      const updatedUser = await Database.userModel.getUserById(rootUser.id)
+      const raProgress = updatedUser.getMediaProgress(bookIds.unstarted1.bookId)
+      expect(raProgress).to.not.be.null
+      expect(raProgress.currentTime).to.equal(180)
+      expect(raProgress.ebookLocation).to.equal('epubcfi(/6/4!/4/4/1:0)')
+      expect(raProgress.ebookProgress).to.equal(0.1)
+
+      // Verify listening stats include BOTH sessions in totalTime/today/days and isolate Read-Along in readAlongTime
+      const stats = await ApiRouter.prototype.getUserListeningStatsHelpers.call(ApiRouter.prototype, rootUser.id)
+      expect(stats.totalTime).to.equal(480)
+      expect(stats.today).to.equal(480)
+      expect(stats.days[todayStr]).to.equal(480)
+      expect(stats.readAlongTime).to.equal(180)
+      expect(stats.readAlongToday).to.equal(180)
+      expect(stats.readAlongSessions).to.equal(1)
+      expect(stats.items[bookIds.unstarted1.liId].timeListening).to.equal(180)
+      expect(stats.items[bookIds.mist1.liId].timeListening).to.equal(300)
+    } finally {
+      await Database.playbackSessionModel.destroy({ where: { id: [audioSessionId, readAlongSessionId] } })
+      await Database.mediaProgressModel.destroy({ where: { userId: rootUser.id, mediaItemId: bookIds.unstarted1.bookId } })
+      await standaloneBook.update({ duration: prevDuration })
+      await standaloneLi.update({ extraData: prevExtraData })
+    }
+  })
 })

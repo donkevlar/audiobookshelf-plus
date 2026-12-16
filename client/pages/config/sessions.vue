@@ -64,6 +64,7 @@
               </td>
               <td class="hidden md:table-cell w-26 min-w-26">
                 <p class="text-xs">{{ getPlayMethodName(session.playMethod) }}</p>
+                <p v-if="session.mediaPlayer === 'epub3-read-along'" class="text-[11px] text-yellow-300">{{ $strings.LabelEpub3ReadAlong || 'Read-Along' }}</p>
               </td>
               <td class="hidden sm:table-cell max-w-32 min-w-32">
                 <p class="text-xs truncate">
