@@ -299,8 +299,8 @@ class LibraryScanner {
       }
     }
 
-    // Scan separate EPUB3 folders for book libraries (auto-matching existing audiobooks or adding standalone EPUB3 books)
-    if (libraryScan.library.isBook && libraryScan.library.settings?.epub3Folders?.length) {
+    // Scan co-located readalong/ subfolders and separate EPUB3 folders for book libraries
+    if (libraryScan.library.isBook) {
       if (this.shouldCancelScan(libraryScan)) return true
       await Epub3Scanner.scanEpub3Folders(libraryScan.library, libraryScan)
     }

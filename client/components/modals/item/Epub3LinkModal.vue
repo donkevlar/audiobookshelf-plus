@@ -11,9 +11,14 @@
       <div v-if="linkedEpub3 || hasColocatedEpub3" class="p-3 mb-4 rounded-md bg-primary/70 border border-white/10">
         <div class="flex items-start justify-between gap-2 mb-3">
           <div class="min-w-0">
-            <p class="text-xs uppercase tracking-wide text-gray-400">{{ linkedEpub3 ? 'Linked EPUB3 File' : 'Co-located EPUB3 File' }}</p>
+            <p class="text-xs uppercase tracking-wide text-gray-400">
+              {{ linkedEpub3 && linkedEpub3.isColocated ? 'Co-located Read-Along EPUB3' : linkedEpub3 ? 'Linked EPUB3 File' : 'Co-located EPUB3 File' }}
+            </p>
             <p class="font-semibold text-white truncate mt-0.5">{{ currentEpub3Filename }}</p>
             <p v-if="linkedEpub3" class="text-xs font-mono text-gray-400 truncate">{{ linkedEpub3.metadata && linkedEpub3.metadata.relPath }}</p>
+            <p v-if="linkedEpub3 && linkedEpub3.isColocated" class="text-xs text-gray-400 mt-1">
+              Auto-detected from this book's read-along subfolder. Link a file below to override it.
+            </p>
             <div class="flex flex-wrap gap-2 mt-1.5">
               <span v-if="currentHasOverlays" class="px-2 py-0.5 text-xs rounded bg-success/30 text-green-200">Media Overlays Ready</span>
               <span v-if="linkedEpub3 && linkedEpub3.duration" class="px-2 py-0.5 text-xs rounded bg-info/20 text-blue-200">
@@ -21,7 +26,7 @@
               </span>
             </div>
           </div>
-          <ui-btn v-if="linkedEpub3 && !isStandaloneEpub3" small color="bg-error" @click="unlinkEpub3">{{ $strings.ButtonUnlinkEpub3 }}</ui-btn>
+          <ui-btn v-if="linkedEpub3 && !isStandaloneEpub3 && !linkedEpub3.isColocated" small color="bg-error" @click="unlinkEpub3">{{ $strings.ButtonUnlinkEpub3 }}</ui-btn>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3 border-t border-white/10">
@@ -42,7 +47,13 @@
       <!-- Browse & link EPUB3 files from library's separate epub3Folders -->
       <div v-if="!isStandaloneEpub3">
         <div class="flex items-center justify-between mb-2">
-          <p class="font-semibold text-base text-white">Select EPUB3 from Library EPUB3 Folders</p>
+          <div>
+            <p class="font-semibold text-base text-white">Select EPUB3 from Library EPUB3 Folders</p>
+            <p v-if="!loading && epub3Folders.length" class="text-xs text-gray-400 mt-0.5">
+              {{ validAvailableFiles.length }} valid EPUB3 Read-Along file(s)
+              <span v-if="invalidFileCount > 0">· {{ invalidFileCount }} non-read-along .epub file(s) hidden</span>
+            </p>
+          </div>
           <ui-btn small color="bg-primary" :loading="loading" @click="loadAvailableFiles">Refresh</ui-btn>
         </div>
 
@@ -56,39 +67,62 @@
 
         <div v-else-if="!epub3Folders.length" class="p-4 rounded bg-primary/40 text-gray-300 text-center">
           <p>No separate EPUB3 folders are configured for this library yet.</p>
-          <p class="text-xs text-gray-400 mt-1">Edit this library in Settings → Libraries to configure EPUB3 Read-Along Folders.</p>
+          <p class="text-xs text-gray-400 mt-1">
+            Edit this library in Settings → Libraries to configure EPUB3 Read-Along Folders, or place an aligned .epub inside a <code class="text-gray-200">readalong/</code> subfolder in this book's directory and re-scan.
+          </p>
         </div>
 
-        <div v-else-if="!availableFiles.length" class="p-4 rounded bg-primary/40 text-gray-300 text-center">
-          <p>No .epub files were found in the configured EPUB3 folders.</p>
+        <div v-else-if="!validAvailableFiles.length" class="p-4 rounded bg-primary/40 text-gray-300 text-center">
+          <p>No valid EPUB3 Read-Along files were found in the configured EPUB3 folders.</p>
+          <p v-if="invalidFileCount > 0" class="text-xs text-gray-400 mt-1">
+            {{ invalidFileCount }} .epub file(s) were skipped because they are not EPUB3 with SMIL media overlays and embedded audio.
+          </p>
         </div>
 
-        <div v-else class="space-y-2 max-h-72 overflow-y-auto pr-1">
-          <div
-            v-for="file in sortedAvailableFiles"
-            :key="file.path"
-            class="p-2.5 rounded bg-primary/50 border flex items-center justify-between gap-3"
-            :class="file.linkedLibraryItemId === libraryItemId ? 'border-success/60' : 'border-white/10'"
-          >
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <p class="font-medium text-white truncate">{{ file.title || file.filename }}</p>
-                <span v-if="file.hasMediaOverlays" class="px-1.5 py-0.5 text-[11px] rounded bg-success/30 text-green-200">Read-Along</span>
-                <span v-if="isSuggestedForThisBook(file)" class="px-1.5 py-0.5 text-[11px] rounded bg-info/30 text-blue-200">Match</span>
-              </div>
-              <p class="text-xs font-mono text-gray-400 truncate">{{ file.relPath }}</p>
-              <p v-if="file.linkedLibraryItemId && file.linkedLibraryItemId !== libraryItemId && !file.isStandalone" class="text-xs text-yellow-300">
-                Currently linked to: {{ file.linkedLibraryItemTitle }}
-              </p>
-            </div>
-            <ui-btn
-              small
-              :disabled="file.linkedLibraryItemId === libraryItemId"
-              :color="file.linkedLibraryItemId === libraryItemId ? 'bg-primary' : 'bg-info'"
-              @click="linkFile(file)"
+        <div v-else>
+          <div class="mb-2">
+            <ui-text-input
+              v-model="filterQuery"
+              placeholder="Filter EPUB3 files by title, author, or path..."
+              clearable
+              class="w-full text-xs"
+            />
+          </div>
+
+          <div v-if="!filteredAvailableFiles.length" class="p-4 rounded bg-primary/40 text-gray-300 text-center text-xs">
+            No valid EPUB3 files match "{{ filterQuery }}".
+          </div>
+
+          <div v-else class="space-y-2 max-h-72 overflow-y-auto pr-1">
+            <div
+              v-for="file in filteredAvailableFiles"
+              :key="file.path"
+              class="p-2.5 rounded bg-primary/50 border flex items-center justify-between gap-3"
+              :class="file.linkedLibraryItemId === libraryItemId ? 'border-success/60' : 'border-white/10'"
             >
-              {{ file.linkedLibraryItemId === libraryItemId ? 'Synced' : $strings.ButtonLinkEpub3 }}
-            </ui-btn>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center flex-wrap gap-1.5">
+                  <p class="font-medium text-white truncate">{{ file.title || file.filename }}</p>
+                  <span v-if="file.hasMediaOverlays" class="px-1.5 py-0.5 text-[11px] rounded bg-success/30 text-green-200">
+                    Read-Along{{ file.cueCount ? ` (${file.cueCount} cues)` : '' }}
+                  </span>
+                  <span v-if="isSuggestedForThisBook(file)" class="px-1.5 py-0.5 text-[11px] rounded bg-info/30 text-blue-200">Match</span>
+                </div>
+                <p v-if="file.authors && file.authors.length" class="text-xs text-gray-300 truncate">{{ file.authors.join(', ') }}</p>
+                <p class="text-xs font-mono text-gray-400 truncate" :title="file.path">{{ file.relPath }}</p>
+                <p v-if="file.linkedLibraryItemId && file.linkedLibraryItemId !== libraryItemId && !file.isStandalone" class="text-xs text-yellow-300">
+                  Currently linked to: {{ file.linkedLibraryItemTitle }}
+                </p>
+              </div>
+              <ui-btn
+                small
+                :disabled="file.linkedLibraryItemId === libraryItemId"
+                :color="file.linkedLibraryItemId === libraryItemId ? 'bg-primary' : 'bg-info'"
+                @click="linkFile(file)"
+              >
+                {{ file.linkedLibraryItemId === libraryItemId ? 'Synced' : $strings.ButtonLinkEpub3 }}
+              </ui-btn>
+            </div>
           </div>
         </div>
       </div>
@@ -112,6 +146,7 @@ export default {
       processing: false,
       epub3Folders: [],
       availableFiles: [],
+      filterQuery: '',
       syncMode: 'auto',
       audioOffset: 0
     }
@@ -163,21 +198,44 @@ export default {
       }
       return options
     },
+    validAvailableFiles() {
+      return this.availableFiles.filter((f) => f.isValidEpub3 !== false)
+    },
+    invalidFileCount() {
+      return this.availableFiles.filter((f) => f.isValidEpub3 === false).length
+    },
     sortedAvailableFiles() {
-      return [...this.availableFiles].sort((a, b) => {
-        const aLinked = a.linkedLibraryItemId === this.libraryItemId ? 2 : this.isSuggestedForThisBook(a) ? 1 : 0
-        const bLinked = b.linkedLibraryItemId === this.libraryItemId ? 2 : this.isSuggestedForThisBook(b) ? 1 : 0
-        return bLinked - aLinked
+      const rank = (f) => {
+        if (f.linkedLibraryItemId === this.libraryItemId) return 3
+        if (this.isSuggestedForThisBook(f)) return 2
+        if (!f.linkedLibraryItemId || f.isStandalone) return 1
+        return 0
+      }
+      return [...this.validAvailableFiles].sort((a, b) => {
+        const diff = rank(b) - rank(a)
+        if (diff !== 0) return diff
+        return (a.title || a.filename || '').localeCompare(b.title || b.filename || '')
+      })
+    },
+    filteredAvailableFiles() {
+      const q = (this.filterQuery || '').trim().toLowerCase()
+      if (!q) return this.sortedAvailableFiles
+      return this.sortedAvailableFiles.filter((f) => {
+        const haystack = [f.title, f.filename, f.relPath, ...(f.authors || [])].filter(Boolean).join(' ').toLowerCase()
+        return haystack.includes(q)
       })
     }
   },
   watch: {
     show(newVal) {
       if (newVal) {
+        this.filterQuery = ''
         this.initFromItem()
         if (!this.isStandaloneEpub3) {
           this.loadAvailableFiles()
         }
+      } else {
+        this.filterQuery = ''
       }
     }
   },

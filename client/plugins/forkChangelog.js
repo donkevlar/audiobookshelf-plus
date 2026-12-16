@@ -6,6 +6,23 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.39.0+absplus.4',
+    version: '2.39.0+absplus.4',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-16T16:40:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.39.0\` (last merged commit [\`113bf039\`](https://github.com/advplyr/audiobookshelf/commit/113bf039))
+
+### Added
+- **Co-located \`readalong/\` Subfolder Support:** Automatically detects, watches, and links valid EPUB3 Read-Along files inside a \`readalong/\` (or \`read-along/\`, \`readaloud/\`, \`epub3/\`) subfolder of any audiobook directory — even in **Audiobooks Only** libraries.
+
+### Improved
+- **EPUB3 Auto-Matching & OPF Identifiers:** Parses EPUB 3 \`audible:\`, \`asin:\`, and \`urn:isbn:\` identifiers from Storyteller/Calibre archives, strips \`(Unabridged)\` / series suffixes / subtitles during title matching, and supports \`Last, First\` author names without false-matching sequels.
+- **Manual EPUB3 Sync Modals:** Hides invalid non-read-along \`.epub\` files from the item link modal (and behind a toggle in the library sync modal) and adds instant search and status filtering.`
+  },
+  {
     name: 'v2.39.0+absplus.3',
     version: '2.39.0+absplus.3',
     isFork: true,

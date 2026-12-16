@@ -85,6 +85,108 @@ function fetchPublisher(metadata) {
   return fetchTagString(metadata, 'dc:publisher')
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Extract all ISBN and ASIN identifiers from OPF <dc:identifier> elements.
+ * Supports both legacy EPUB 2 opf:scheme attributes and EPUB 3 prefixed values
+ * such as "audible:B094WYX4YZ", "asin:B08V4QSV6W", "urn:isbn:9780593820285",
+ * ONIX codelist 5 refines, and ISBN-named ids.
+ *
+ * @param {Object} metadata
+ * @returns {{ isbns: string[], asins: string[] }}
+ */
+function extractAllIdentifiers(metadata) {
+  const isbns = []
+  const audibleAsins = []
+  const schemeAsins = []
+  const otherAsins = []
+
+  const pushUnique = (arr, val) => {
+    const cleaned = typeof val === 'string' ? val.trim() : ''
+    if (cleaned && !arr.includes(cleaned)) arr.push(cleaned)
+  }
+
+  const rawIdentifiers = metadata['dc:identifier']
+  if (!Array.isArray(rawIdentifiers) || !rawIdentifiers.length) {
+    return { isbns: [], asins: [] }
+  }
+
+  const refines = metadata.meta?.refines || []
+
+  for (const item of rawIdentifiers) {
+    let rawVal = ''
+    let attrs = {}
+    if (typeof item === 'string') {
+      rawVal = item.trim()
+    } else if (item && typeof item === 'object') {
+      rawVal = typeof item._ === 'string' ? item._.trim() : ''
+      attrs = item.$ || {}
+    }
+    if (!rawVal) continue
+
+    const namespace =
+      Object.keys(attrs)
+        .find((key) => key.startsWith('xmlns:'))
+        ?.split(':')[1] || 'opf'
+    const scheme = (attrs[`${namespace}:scheme`] || attrs.scheme || '').trim().toLowerCase()
+    const idAttr = (attrs.id || '').trim()
+
+    const isOnixIsbn =
+      !!idAttr &&
+      refines.some((r) => r.refines === `#${idAttr}` && r.property === 'identifier-type' && (r.value === '15' || r.value === '02'))
+
+    const audibleMatch = rawVal.match(/^audible:(.+)$/i)
+    if (audibleMatch) {
+      const val = audibleMatch[1].trim()
+      if (val && !UUID_REGEX.test(val)) pushUnique(audibleAsins, val)
+      continue
+    }
+
+    const isbnPrefixMatch = rawVal.match(/^(?:urn:)?isbn:(.+)$/i)
+    if (isbnPrefixMatch) {
+      pushUnique(isbns, isbnPrefixMatch[1].trim())
+      continue
+    }
+
+    const asinPrefixMatch = rawVal.match(/^(?:asin|amazon|mobi-asin):(.+)$/i)
+    if (asinPrefixMatch) {
+      const val = asinPrefixMatch[1].trim()
+      if (val && !UUID_REGEX.test(val)) pushUnique(otherAsins, val)
+      continue
+    }
+
+    if (scheme === 'isbn' || isOnixIsbn) {
+      pushUnique(isbns, rawVal)
+      continue
+    }
+
+    if (scheme === 'audible') {
+      if (!UUID_REGEX.test(rawVal)) pushUnique(audibleAsins, rawVal)
+      continue
+    }
+
+    if (scheme === 'asin' || scheme === 'mobi-asin' || scheme === 'amazon') {
+      if (!UUID_REGEX.test(rawVal)) pushUnique(schemeAsins, rawVal)
+      continue
+    }
+
+    if (/isbn/i.test(idAttr)) {
+      const digits = rawVal.replace(/[-\s]/g, '')
+      if (/^(?:\d{9}[\dX]|\d{13})$/i.test(digits)) {
+        pushUnique(isbns, rawVal)
+      }
+    }
+  }
+
+  const asins = []
+  for (const v of [...audibleAsins, ...schemeAsins, ...otherAsins]) {
+    pushUnique(asins, v)
+  }
+
+  return { isbns, asins }
+}
+
 /**
  * @example
  * <dc:identifier xmlns:ns4="http://www.idpf.org/2007/opf" ns4:scheme="ISBN">9781440633904</dc:identifier>
@@ -108,11 +210,12 @@ function fetchIdentifier(metadata, scheme) {
 }
 
 function fetchISBN(metadata) {
-  return fetchIdentifier(metadata, 'ISBN')
+  return fetchIdentifier(metadata, 'ISBN') || extractAllIdentifiers(metadata).isbns[0] || null
 }
 
 function fetchASIN(metadata) {
-  return fetchIdentifier(metadata, 'ASIN')
+  const { asins } = extractAllIdentifiers(metadata)
+  return asins[0] || fetchIdentifier(metadata, 'ASIN') || null
 }
 
 function fetchTitle(metadata) {
@@ -227,6 +330,7 @@ module.exports.parseOpfMetadataJson = (json) => {
   const creators = parseCreators(metadata)
   const authors = (fetchCreators(creators, 'aut') || []).map((au) => au?.trim()).filter((au) => au)
   const narrators = (fetchNarrators(creators, metadata) || []).map((nrt) => nrt?.trim()).filter((nrt) => nrt)
+  const { isbns, asins } = extractAllIdentifiers(metadata)
   return {
     title: fetchTitle(metadata),
     subtitle: fetchSubtitle(metadata),
@@ -235,7 +339,9 @@ module.exports.parseOpfMetadataJson = (json) => {
     publishedYear: fetchDate(metadata),
     publisher: fetchPublisher(metadata),
     isbn: fetchISBN(metadata),
+    isbns,
     asin: fetchASIN(metadata),
+    asins,
     description: fetchDescription(metadata),
     genres: fetchGenres(metadata),
     language: fetchLanguage(metadata),

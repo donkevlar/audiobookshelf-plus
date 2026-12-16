@@ -16,6 +16,31 @@ const LibraryFile = require('../objects/files/LibraryFile')
 const parseEpub3MediaOverlays = require('../utils/parsers/parseEpub3MediaOverlays')
 const { autoEnableReadAlongShelf } = require('../utils/homeShelves')
 
+const READALONG_SUBDIR_REGEX = /^(?:read[-_ ]?al(?:ong|oud)|epub3)$/i
+const EDITION_SUFFIX_REGEX = /\s*[\(\[]\s*(?:unabridged|abridged|read[- ]?aloud|read[- ]?along|audio\s*edition|booktrack\s*edition|dramatized\s*adaptation|full\s*cast|graphic\s*audio)\s*[\)\]]/gi
+
+/**
+ * Check whether a directory name represents a co-located read-along EPUB3 subfolder
+ * inside an audiobook directory (e.g. "readalong", "Readalong", "read-along", "readaloud", "epub3").
+ *
+ * @param {string|null|undefined} dirName
+ * @returns {boolean}
+ */
+function isReadAlongSubdirName(dirName) {
+  return typeof dirName === 'string' && READALONG_SUBDIR_REGEX.test(dirName.trim())
+}
+
+/**
+ * Strip common audiobook/ebook edition tags like "(Unabridged)", "(Abridged)", "(readaloud)".
+ *
+ * @param {string|null|undefined} str
+ * @returns {string}
+ */
+function stripEditionSuffixes(str) {
+  if (!str || typeof str !== 'string') return ''
+  return str.replace(EDITION_SUFFIX_REGEX, ' ').replace(/\s+/g, ' ').trim()
+}
+
 /**
  * Normalize a string for fuzzy title/author matching (case-insensitive, diacritics & punctuation stripped).
  *
@@ -31,6 +56,102 @@ function normalizeMatchString(str) {
     .replace(/^(the|a|an)\s+/i, '')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
+}
+
+/**
+ * Check whether a normalized space-delimited string contains another as whole words.
+ * Prevents partial numeric/word collisions such as "monsters 1" matching "monsters 10".
+ *
+ * @param {string} haystack
+ * @param {string} needle
+ * @returns {boolean}
+ */
+function containsWholePhrase(haystack, needle) {
+  if (!haystack || !needle) return false
+  return ` ${haystack} `.includes(` ${needle} `)
+}
+
+/**
+ * Extract normalized title variants for matching:
+ * - full: edition tags removed (e.g. "(Unabridged)")
+ * - cores: base title variants stripped of trailing parenthetical series/edition tags,
+ *          colon subtitles, and "Series # - Title" / "Title - Subtitle" segments
+ *
+ * @param {string|null|undefined} rawTitle
+ * @returns {{ full: string, cores: string[] }}
+ */
+function extractTitleVariants(rawTitle) {
+  if (!rawTitle || typeof rawTitle !== 'string') {
+    return { full: '', cores: [] }
+  }
+
+  const withoutEdition = stripEditionSuffixes(rawTitle)
+  const full = normalizeMatchString(withoutEdition)
+
+  let noTrailingParens = withoutEdition
+  while (true) {
+    const stripped = noTrailingParens.replace(/\s*[\(\[][^\)\]]+[\)\]]\s*$/, '').trim()
+    if (!stripped || stripped === noTrailingParens) break
+    noTrailingParens = stripped
+  }
+
+  const coresSet = new Set()
+  const addCore = (val) => {
+    const norm = normalizeMatchString(val)
+    if (norm && norm.length >= 4) coresSet.add(norm)
+  }
+
+  addCore(noTrailingParens)
+
+  const colonIdx = noTrailingParens.indexOf(':')
+  if (colonIdx >= 2) {
+    addCore(noTrailingParens.slice(0, colonIdx))
+  }
+
+  if (noTrailingParens.includes(' - ')) {
+    const dashParts = noTrailingParens.split(/\s+-\s+/).map((p) => p.trim()).filter(Boolean)
+    if (dashParts.length >= 2) {
+      addCore(dashParts[0])
+      addCore(dashParts[dashParts.length - 1])
+    }
+  }
+
+  return { full, cores: Array.from(coresSet) }
+}
+
+/**
+ * Expand an author name into normalized comparison forms (handling "Last, First" -> "First Last").
+ *
+ * @param {string|null|undefined} authorStr
+ * @returns {string[]}
+ */
+function expandAuthorForms(authorStr) {
+  if (!authorStr || typeof authorStr !== 'string') return []
+  const forms = new Set()
+  const norm = normalizeMatchString(authorStr)
+  if (norm) forms.add(norm)
+  if (authorStr.includes(',')) {
+    const parts = authorStr.split(',').map((p) => p.trim()).filter(Boolean)
+    if (parts.length === 2) {
+      const flipped = normalizeMatchString(`${parts[1]} ${parts[0]}`)
+      if (flipped) forms.add(flipped)
+    }
+  }
+  return Array.from(forms)
+}
+
+/**
+ * Check whether two author lists overlap (supports "Last, First" and combined author strings).
+ *
+ * @param {string[]} epubAuthorForms
+ * @param {string[]} bookAuthorForms
+ * @returns {boolean}
+ */
+function hasAuthorOverlap(epubAuthorForms, bookAuthorForms) {
+  if (!epubAuthorForms.length || !bookAuthorForms.length) return false
+  return epubAuthorForms.some((ea) =>
+    bookAuthorForms.some((ba) => ba === ea || containsWholePhrase(ba, ea) || containsWholePhrase(ea, ba))
+  )
 }
 
 /**
@@ -107,6 +228,7 @@ function buildEpub3FileObject(discoveredFile, options = {}) {
     audioOffset: Number.isFinite(Number(options.audioOffset)) ? Number(options.audioOffset) : 0,
     chapterMap: Array.isArray(options.chapterMap) ? options.chapterMap : [],
     autoMatched: !!options.autoMatched,
+    isColocated: !!options.isColocated,
     linkedAt: options.linkedAt || now,
     updatedAt: now
   }
@@ -203,6 +325,11 @@ class Epub3Scanner {
         const title = opfMeta.title || folderMeta?.title || filenameTitle
         const authors = opfMeta.authors?.length ? opfMeta.authors : folderMeta?.authors || []
 
+        const opfIsbns = Array.isArray(opfMeta.isbns) ? opfMeta.isbns : []
+        const isbns = [...new Set([...opfIsbns, opfMeta.isbn].filter(Boolean))]
+        const opfAsins = Array.isArray(opfMeta.asins) ? opfMeta.asins : []
+        const asins = [...new Set([...opfAsins, opfMeta.asin, folderMeta?.asin].filter(Boolean))]
+
         discovered.push({
           ino: stats.ino,
           epub3FolderId: folder.id || null,
@@ -222,8 +349,10 @@ class Epub3Scanner {
           authors,
           narrators: opfMeta.narrators || folderMeta?.narrators || [],
           series: opfMeta.series || [],
-          isbn: opfMeta.isbn || null,
-          asin: opfMeta.asin || folderMeta?.asin || null,
+          isbn: isbns[0] || null,
+          isbns,
+          asin: asins[0] || null,
+          asins,
           description: opfMeta.description || null,
           publisher: opfMeta.publisher || null,
           publishedYear: opfMeta.publishedYear || folderMeta?.publishedYear || null,
@@ -254,10 +383,20 @@ class Epub3Scanner {
    * @returns {{ bestMatch: { item: Object, score: number, reason: string } | null, suggestions: Array<{ libraryItemId: string, title: string, authorName: string, score: number, reason: string }> }}
    */
   scoreMatchingLibraryItems(epub3Info, candidateItems) {
-    const epubIsbn = normalizeIdentifier(epub3Info.isbn)
-    const epubAsin = normalizeIdentifier(epub3Info.asin)
-    const epubTitle = normalizeMatchString(epub3Info.title)
-    const epubAuthors = (epub3Info.authors || []).map(normalizeMatchString).filter(Boolean)
+    const epubIsbnSet = new Set(
+      [...(Array.isArray(epub3Info.isbns) ? epub3Info.isbns : []), epub3Info.isbn]
+        .map(normalizeIdentifier)
+        .filter(Boolean)
+    )
+    const epubAsinSet = new Set(
+      [...(Array.isArray(epub3Info.asins) ? epub3Info.asins : []), epub3Info.asin]
+        .map(normalizeIdentifier)
+        .filter(Boolean)
+    )
+    const epubTitleVariants = extractTitleVariants(epub3Info.title)
+    const epubTitle = epubTitleVariants.full
+    const epubCoreSet = new Set(epubTitleVariants.cores)
+    const epubAuthorForms = (epub3Info.authors || []).flatMap(expandAuthorForms)
 
     const scored = []
 
@@ -267,23 +406,21 @@ class Epub3Scanner {
       const book = item.media
       const bookIsbn = normalizeIdentifier(book.isbn)
       const bookAsin = normalizeIdentifier(book.asin)
-      const bookTitle = normalizeMatchString(book.title)
-      const bookAuthors = (book.authors || []).map((a) => normalizeMatchString(a.name)).filter(Boolean)
+      const bookTitleVariants = extractTitleVariants(book.title)
+      const bookTitle = bookTitleVariants.full
+      const bookAuthorForms = (book.authors || []).flatMap((a) => expandAuthorForms(a.name))
+      const authorOverlap = hasAuthorOverlap(epubAuthorForms, bookAuthorForms)
 
       let score = 0
       let reason = ''
 
-      if (epubIsbn && bookIsbn && epubIsbn === bookIsbn) {
+      if (bookIsbn && epubIsbnSet.has(bookIsbn)) {
         score = 100
         reason = 'isbn'
-      } else if (epubAsin && bookAsin && epubAsin === bookAsin) {
+      } else if (bookAsin && epubAsinSet.has(bookAsin)) {
         score = 100
         reason = 'asin'
       } else if (epubTitle && bookTitle && epubTitle === bookTitle) {
-        const authorOverlap =
-          epubAuthors.length > 0 &&
-          bookAuthors.length > 0 &&
-          epubAuthors.some((ea) => bookAuthors.some((ba) => ba === ea || ba.includes(ea) || ea.includes(ba)))
         if (authorOverlap) {
           score = 90
           reason = 'title_and_author'
@@ -291,11 +428,21 @@ class Epub3Scanner {
           score = 70
           reason = 'title'
         }
-      } else if (epubTitle && bookTitle && epubTitle.length >= 4 && (bookTitle.includes(epubTitle) || epubTitle.includes(bookTitle))) {
-        const authorOverlap =
-          epubAuthors.length > 0 &&
-          bookAuthors.length > 0 &&
-          epubAuthors.some((ea) => bookAuthors.some((ba) => ba === ea || ba.includes(ea) || ea.includes(ba)))
+      } else if (bookTitleVariants.cores.some((bc) => epubCoreSet.has(bc))) {
+        if (authorOverlap) {
+          score = 85
+          reason = 'core_title_and_author'
+        } else {
+          score = 65
+          reason = 'core_title'
+        }
+      } else if (
+        epubTitle &&
+        bookTitle &&
+        epubTitle.length >= 4 &&
+        bookTitle.length >= 4 &&
+        (containsWholePhrase(bookTitle, epubTitle) || containsWholePhrase(epubTitle, bookTitle))
+      ) {
         if (authorOverlap) {
           score = 60
           reason = 'partial_title_and_author'
@@ -314,13 +461,19 @@ class Epub3Scanner {
     scored.sort((a, b) => b.score - a.score)
 
     // Auto-match only when confident:
-    // - Score >= 90 (ISBN, ASIN, or exact Title + Author), OR
+    // - Score >= 90 (ISBN, ASIN, or exact Title + Author after stripping edition tags), OR
+    // - Score === 85 (exact core Title + Author after stripping series/subtitle) AND unambiguous, OR
     // - Score === 70 (exact Title) AND unambiguous (no second item tied at 70)
     let bestMatch = null
     if (scored.length > 0) {
       const top = scored[0]
       if (top.score >= 90) {
         bestMatch = top
+      } else if (top.score === 85) {
+        const tied = scored.filter((s) => s.score === 85)
+        if (tied.length === 1) {
+          bestMatch = top
+        }
       } else if (top.score === 70) {
         const tied = scored.filter((s) => s.score === 70)
         if (tied.length === 1) {
@@ -343,7 +496,181 @@ class Epub3Scanner {
   }
 
   /**
-   * Scan all configured epub3Folders for a book library with a per-library concurrency lock.
+   * Discover a valid EPUB3 Read-Along file inside a dedicated read-along subfolder
+   * of an audiobook's directory (e.g. `<bookDir>/readalong/*.epub`, `Readalong/`, `read-along/`, `readaloud/`, `epub3/`).
+   * Enforces canonical realpath containment to block escaping symlinks and validates EPUB3 + SMIL + embedded audio.
+   *
+   * @param {string} libraryItemPath
+   * @returns {Promise<Object|null>}
+   */
+  async findColocatedReadAlongEpub3(libraryItemPath) {
+    const itemPath = fileUtils.filePathToPOSIX(libraryItemPath || '')
+    if (!itemPath) return null
+
+    let dirEntries
+    try {
+      dirEntries = await fs.readdir(itemPath, { withFileTypes: true })
+    } catch {
+      return null
+    }
+
+    const readAlongDirs = dirEntries
+      .filter((entry) => entry.isDirectory() && isReadAlongSubdirName(entry.name))
+      .map((entry) => entry.name)
+      .sort((a, b) => a.localeCompare(b))
+
+    if (!readAlongDirs.length) return null
+
+    const realItemPath = await safeRealpathPOSIX(itemPath)
+    if (!realItemPath) return null
+
+    for (const subDirName of readAlongDirs) {
+      const subDirPath = Path.posix.join(itemPath, subDirName)
+      const realSubDirPath = await safeRealpathPOSIX(subDirPath)
+      if (!realSubDirPath || !fileUtils.isSameOrSubPath(realItemPath, realSubDirPath)) {
+        Logger.warn(`[Epub3Scanner] Skipping co-located read-along symlink escaping book folder: "${subDirPath}"`)
+        continue
+      }
+
+      const fileItems = await fileUtils.recurseFiles(subDirPath)
+      const epubItems = fileItems
+        .filter((fi) => fi.extension?.toLowerCase() === '.epub')
+        .sort((a, b) => (a.path || '').localeCompare(b.path || ''))
+
+      for (const fileItem of epubItems) {
+        const fullPath = fileUtils.filePathToPOSIX(fileItem.fullpath)
+        const realFilePath = await safeRealpathPOSIX(fullPath)
+        if (!realFilePath || !fileUtils.isSameOrSubPath(realItemPath, realFilePath)) {
+          Logger.warn(`[Epub3Scanner] Skipping co-located EPUB3 symlink escaping book folder: "${fullPath}"`)
+          continue
+        }
+
+        const stats = await fileUtils.getFileTimestampsWithIno(fullPath)
+        if (!stats || !stats.ino) continue
+
+        const overlayData = await parseEpub3MediaOverlays.parse(fullPath)
+        const validation = validateEpub3OverlayData(overlayData)
+        if (!validation.valid) {
+          Logger.warn(`[Epub3Scanner] Skipping invalid co-located EPUB3 "${fullPath}": ${validation.reason}`)
+          continue
+        }
+
+        const relPath = Path.relative(itemPath, fullPath).replace(/\\/g, '/')
+        return {
+          ino: stats.ino,
+          epub3FolderId: null,
+          metadata: {
+            filename: Path.basename(fullPath),
+            ext: '.epub',
+            path: fullPath,
+            relPath,
+            size: stats.size || 0,
+            mtimeMs: stats.mtimeMs || 0,
+            ctimeMs: stats.ctimeMs || 0,
+            birthtimeMs: stats.birthtimeMs || 0
+          },
+          epubVersion: overlayData.epubVersion || null,
+          isEpub3: !!overlayData.isEpub3,
+          hasMediaOverlays: !!overlayData.hasMediaOverlays,
+          hasEmbeddedAudio: !!overlayData.hasEmbeddedAudio,
+          duration: overlayData.totalDuration || 0,
+          cueCount: overlayData.cues?.length || 0
+        }
+      }
+    }
+
+    return null
+  }
+
+  /**
+   * Synchronize a book item's co-located `readalong/` EPUB3 file (attaching, refreshing, or unlinking if removed).
+   * Works even when `library.settings.audiobooksOnly` is true without touching `media.ebookFile`.
+   * Respects explicit links from separate `epub3Folders` (never overwrites non-colocated links).
+   *
+   * @param {import('../models/LibraryItem')} libraryItem
+   * @param {{ library?: import('../models/Library'), emitUpdate?: boolean, skipSave?: boolean }} [options]
+   * @returns {Promise<{ updated: boolean, attached: boolean, removed: boolean }>}
+   */
+  async syncColocatedReadAlongForItem(libraryItem, options = {}) {
+    if (!libraryItem || !libraryItem.isBook || libraryItem.isFile || libraryItem.extraData?.isEpub3Standalone) {
+      return { updated: false, attached: false, removed: false }
+    }
+
+    const existingEpub3 = libraryItem.extraData?.epub3File
+    // Do not overwrite an explicit link from separate epub3Folders
+    if (existingEpub3 && !existingEpub3.isColocated) {
+      return { updated: false, attached: false, removed: false }
+    }
+
+    const colocated = await this.findColocatedReadAlongEpub3(libraryItem.path)
+
+    if (!colocated) {
+      if (existingEpub3?.isColocated) {
+        const nextExtra = { ...(libraryItem.extraData || {}) }
+        delete nextExtra.epub3File
+        libraryItem.extraData = nextExtra
+        libraryItem.changed('extraData', true)
+        if (!options.skipSave) {
+          await libraryItem.save()
+          if (options.emitUpdate) {
+            const expanded = await Database.libraryItemModel.getExpandedById(libraryItem.id)
+            if (expanded) SocketAuthority.libraryItemEmitter('item_updated', expanded)
+          }
+        }
+        return { updated: true, attached: false, removed: true }
+      }
+      return { updated: false, attached: false, removed: false }
+    }
+
+    const fileChanged =
+      !existingEpub3 ||
+      !existingEpub3.isColocated ||
+      existingEpub3.metadata?.path !== colocated.metadata.path ||
+      existingEpub3.metadata?.mtimeMs !== colocated.metadata.mtimeMs ||
+      existingEpub3.metadata?.size !== colocated.metadata.size ||
+      existingEpub3.hasMediaOverlays !== colocated.hasMediaOverlays ||
+      existingEpub3.hasEmbeddedAudio !== colocated.hasEmbeddedAudio
+
+    if (!fileChanged) {
+      return { updated: false, attached: false, removed: false }
+    }
+
+    const wasAlreadyLinked = !!existingEpub3
+    const epub3Obj = buildEpub3FileObject(colocated, {
+      syncMode: existingEpub3?.syncMode || 'auto',
+      audioOffset: existingEpub3?.audioOffset || 0,
+      chapterMap: existingEpub3?.chapterMap || [],
+      autoMatched: true,
+      isColocated: true,
+      linkedAt: existingEpub3?.linkedAt
+    })
+
+    libraryItem.extraData = {
+      ...(libraryItem.extraData || {}),
+      epub3File: epub3Obj
+    }
+    libraryItem.changed('extraData', true)
+
+    if (!options.skipSave) {
+      await libraryItem.save()
+      if (options.emitUpdate) {
+        const expanded = await Database.libraryItemModel.getExpandedById(libraryItem.id)
+        if (expanded) SocketAuthority.libraryItemEmitter('item_updated', expanded)
+      }
+      if (!wasAlreadyLinked && libraryItem.libraryId) {
+        const lib = options.library || (await Database.libraryModel.findByPk(libraryItem.libraryId))
+        if (lib && (await autoEnableReadAlongShelf(lib))) {
+          SocketAuthority.emitter('library_updated', lib.toOldJSON())
+        }
+      }
+    }
+
+    return { updated: true, attached: !wasAlreadyLinked, removed: false }
+  }
+
+  /**
+   * Scan all configured epub3Folders (and co-located book `readalong/` subfolders)
+   * for a book library with a per-library concurrency lock.
    *
    * @param {import('../models/Library')} library
    * @param {import('./LibraryScan')|null} [libraryScan]
@@ -363,7 +690,6 @@ class Epub3Scanner {
 
     if (!library || !library.isBook) return stats
     const epub3Folders = library.settings?.epub3Folders || []
-    if (!epub3Folders.length) return stats
 
     if (this.scanningLibraryIds.has(library.id)) {
       Logger.warn(`[Epub3Scanner] EPUB3 scan already in progress for library "${library.name}" (${library.id})`)
@@ -386,7 +712,7 @@ class Epub3Scanner {
       else Logger.info(`[Epub3Scanner] ${msg}`)
     }
 
-    const allFiles = await this.discoverEpub3Files(epub3Folders, { includeInvalid: true })
+    const allFiles = epub3Folders.length ? await this.discoverEpub3Files(epub3Folders, { includeInvalid: true }) : []
     const discoveredFiles = []
     const invalidByPath = new Map()
     for (const file of allFiles) {
@@ -398,10 +724,12 @@ class Epub3Scanner {
     }
     stats.discovered = discoveredFiles.length
     stats.invalidSkipped = invalidByPath.size
-    log(
-      LogLevel.INFO,
-      `Discovered ${discoveredFiles.length} valid EPUB3 file(s) across ${epub3Folders.length} EPUB3 folder(s)${invalidByPath.size ? ` (${invalidByPath.size} invalid skipped)` : ''}`
-    )
+    if (epub3Folders.length) {
+      log(
+        LogLevel.INFO,
+        `Discovered ${discoveredFiles.length} valid EPUB3 file(s) across ${epub3Folders.length} EPUB3 folder(s)${invalidByPath.size ? ` (${invalidByPath.size} invalid skipped)` : ''}`
+      )
+    }
 
     const existingItems = await Database.libraryItemModel.findAllExpandedWhere({
       libraryId: library.id
@@ -423,12 +751,38 @@ class Epub3Scanner {
     /** @type {Map<string, Object>} Preserve previous sync config if an item's EPUB3 was moved/replaced */
     const preservedSyncConfigs = new Map()
 
-    // Pass 1: Reconcile existing items that already have a linked epub3File or are standalone EPUB3 items
+    // Pass 0: Reconcile co-located readalong/ EPUB3 subfolders inside existing audiobook directories
+    // (works even when audiobooksOnly is true and even when no separate epub3Folders are configured)
+    for (const item of existingItems) {
+      if (item.isFile || item.extraData?.isEpub3Standalone) continue
+      const existingEpub3 = item.extraData?.epub3File
+      if (existingEpub3 && !existingEpub3.isColocated) continue
+
+      const colocatedRes = await this.syncColocatedReadAlongForItem(item, { library, emitUpdate: false })
+      if (colocatedRes.updated) {
+        updatedItemsById.set(item.id, item)
+        if (colocatedRes.attached) {
+          stats.linked++
+          if (libraryScan) libraryScan.resultsUpdated++
+          log(LogLevel.INFO, `Attached co-located read-along EPUB3 "${item.extraData?.epub3File?.metadata?.relPath}" to audiobook "${item.media?.title}"`)
+        } else if (colocatedRes.removed) {
+          stats.unlinked++
+          if (libraryScan) libraryScan.resultsUpdated++
+          log(LogLevel.INFO, `Unlinked removed co-located read-along EPUB3 from audiobook "${item.media?.title}"`)
+        } else {
+          stats.updated++
+          if (libraryScan) libraryScan.resultsUpdated++
+        }
+      }
+    }
+
+    // Pass 1: Reconcile existing items that already have a linked epub3File (from separate epub3Folders) or are standalone EPUB3 items
     for (const item of existingItems) {
       const existingEpub3 = item.extraData?.epub3File
       const isStandalone = !!item.extraData?.isEpub3Standalone
 
       if (!existingEpub3 && !isStandalone) continue
+      if (existingEpub3?.isColocated && !isStandalone) continue
 
       // In Audiobooks Only libraries, standalone EPUB3 books must not exist as separate items.
       // Remove the DB item (never touching the file on disk) and leave the file unclaimed so Pass 2 can still auto-match it to an audiobook.
@@ -708,6 +1062,7 @@ class Epub3Scanner {
         audioOffset: epub3File?.audioOffset || 0,
         chapterMap: epub3File?.chapterMap || [],
         autoMatched: epub3File?.autoMatched,
+        isColocated: epub3File?.isColocated,
         linkedAt: epub3File?.linkedAt
       }
     )
@@ -1300,6 +1655,9 @@ class Epub3Scanner {
 
 module.exports = new Epub3Scanner()
 module.exports.normalizeMatchString = normalizeMatchString
+module.exports.stripEditionSuffixes = stripEditionSuffixes
+module.exports.extractTitleVariants = extractTitleVariants
+module.exports.isReadAlongSubdirName = isReadAlongSubdirName
 module.exports.normalizeIdentifier = normalizeIdentifier
 module.exports.buildEpub3FileObject = buildEpub3FileObject
 module.exports.validateEpub3OverlayData = validateEpub3OverlayData

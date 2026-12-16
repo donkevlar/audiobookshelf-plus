@@ -24,6 +24,16 @@ function isMediaFile(mediaType, ext, audiobooksOnly = false) {
   return globals.SupportedAudioTypes.includes(extclean) || globals.SupportedEbookTypes.includes(extclean)
 }
 
+const READALONG_SUBDIR_REGEX = /^(?:read[-_ ]?al(?:ong|oud)|epub3)$/i
+
+function isColocatedReadAlongEpub(reldirpath, ext) {
+  if (!reldirpath || !ext || ext.toLowerCase() !== '.epub') return false
+  const parts = reldirpath.split(/[/\\]/).filter(Boolean)
+  // Must be nested inside a book directory's read-along subfolder (e.g. "Author/Book/readalong")
+  return parts.length >= 2 && parts.slice(1).some((part) => READALONG_SUBDIR_REGEX.test(part))
+}
+module.exports.isColocatedReadAlongEpub = isColocatedReadAlongEpub
+
 function isScannableNonMediaFile(ext) {
   if (!ext) return false
   const extclean = ext.slice(1).toLowerCase()
@@ -58,7 +68,10 @@ function groupFileItemsIntoLibraryItemDirs(mediaType, fileItems, audiobooksOnly,
   /** @type {import('./fileUtils').FilePathItem[]} */
   const otherFileItems = []
   itemsFiltered.forEach((item) => {
-    if (isMediaFile(mediaType, item.extension, audiobooksOnly) || (includeNonMediaFiles && isScannableNonMediaFile(item.extension))) {
+    if (
+      isMediaFile(mediaType, item.extension, audiobooksOnly) ||
+      (includeNonMediaFiles && (isScannableNonMediaFile(item.extension) || (mediaType === 'book' && isColocatedReadAlongEpub(item.reldirpath, item.extension))))
+    ) {
       mediaFileItems.push(item)
     } else {
       otherFileItems.push(item)
@@ -90,8 +103,8 @@ function groupFileItemsIntoLibraryItemDirs(mediaType, fileItems, audiobooksOnly,
           // This is the last directory, create group
           libraryItemGroup[_path] = [item.name]
           return
-        } else if (dirparts.length === 1 && /^(cd|dis[ck])\s*\d{1,3}$/i.test(dirparts[0])) {
-          // Next directory is the last and is a CD dir, create group
+        } else if (dirparts.length === 1 && (/^(cd|dis[ck])\s*\d{1,3}$/i.test(dirparts[0]) || (mediaType === 'book' && READALONG_SUBDIR_REGEX.test(dirparts[0])))) {
+          // Next directory is the last and is a CD/Disc dir or a book readalong subfolder, create group
           libraryItemGroup[_path] = [Path.posix.join(dirparts[0], item.name)]
           return
         }

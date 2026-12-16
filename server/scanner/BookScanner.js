@@ -197,9 +197,15 @@ class BookScanner {
 
     // Check if ebook is not set and ebooks were found
     if (!media.ebookFile && !librarySettings.audiobooksOnly && libraryItemData.ebookLibraryFiles.length) {
-      // Prefer to use an epub ebook then fallback to the first ebook found
-      let ebookLibraryFile = libraryItemData.ebookLibraryFiles.find((lf) => lf.metadata.ext.slice(1).toLowerCase() === 'epub')
-      if (!ebookLibraryFile) ebookLibraryFile = libraryItemData.ebookLibraryFiles[0]
+      // Prefer a non-readalong epub, then any epub, then fallback to the first ebook found
+      const isInReadAlongSubdir = (lf) => {
+        const firstSeg = (lf.metadata?.relPath || '').split('/')[0]
+        return /^(?:read[-_ ]?al(?:ong|oud)|epub3)$/i.test(firstSeg)
+      }
+      let ebookLibraryFile =
+        libraryItemData.ebookLibraryFiles.find((lf) => lf.metadata.ext.slice(1).toLowerCase() === 'epub' && !isInReadAlongSubdir(lf)) ||
+        libraryItemData.ebookLibraryFiles.find((lf) => lf.metadata.ext.slice(1).toLowerCase() === 'epub') ||
+        libraryItemData.ebookLibraryFiles[0]
       ebookLibraryFile = ebookLibraryFile.toJSON()
       // Ebook file is the same as library file except for additional `ebookFormat`
       ebookLibraryFile.ebookFormat = ebookLibraryFile.metadata.ext.slice(1).toLowerCase()
@@ -512,8 +518,16 @@ class BookScanner {
     let scannedAudioFiles = await AudioFileScanner.executeMediaFileScans(libraryItemData.mediaType, libraryItemData, libraryItemData.audioLibraryFiles)
     scannedAudioFiles = AudioFileScanner.runSmartTrackOrder(libraryItemData.relPath, scannedAudioFiles)
 
-    // Find ebook file (prefer epub)
-    let ebookLibraryFile = librarySettings.audiobooksOnly ? null : libraryItemData.ebookLibraryFiles.find((lf) => lf.metadata.ext.slice(1).toLowerCase() === 'epub') || libraryItemData.ebookLibraryFiles[0]
+    // Find ebook file (prefer non-readalong epub, then any epub)
+    const isInReadAlongSubdir = (lf) => {
+      const firstSeg = (lf.metadata?.relPath || '').split('/')[0]
+      return /^(?:read[-_ ]?al(?:ong|oud)|epub3)$/i.test(firstSeg)
+    }
+    let ebookLibraryFile = librarySettings.audiobooksOnly
+      ? null
+      : libraryItemData.ebookLibraryFiles.find((lf) => lf.metadata.ext.slice(1).toLowerCase() === 'epub' && !isInReadAlongSubdir(lf)) ||
+        libraryItemData.ebookLibraryFiles.find((lf) => lf.metadata.ext.slice(1).toLowerCase() === 'epub') ||
+        libraryItemData.ebookLibraryFiles[0]
 
     // Do not add library items that have no valid audio files and no ebook file
     if (!ebookLibraryFile && !scannedAudioFiles.length) {

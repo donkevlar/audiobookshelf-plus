@@ -70,15 +70,22 @@ class LibraryItemScanner {
 
     const { libraryItem: expandedLibraryItem, wasUpdated } = await this.rescanLibraryItemMedia(libraryItem, libraryItemScanData, library.settings, scanLogger)
 
-    // Also refresh linked EPUB3 file metadata if this book has one attached
+    // Sync co-located readalong/ EPUB3 subfolder (works even when audiobooksOnly is true)
+    // and refresh any linked EPUB3 file metadata from separate epub3Folders
     let epub3Updated = false
-    if (libraryItem.extraData?.epub3File) {
-      const epub3Res = await Epub3Scanner.rescanLibraryItemEpub3(expandedLibraryItem || libraryItem)
-      epub3Updated = epub3Res === ScanResult.UPDATED
+    const targetItem = expandedLibraryItem || libraryItem
+    if (targetItem.isBook) {
+      const colocatedRes = await Epub3Scanner.syncColocatedReadAlongForItem(targetItem, { library, emitUpdate: false })
+      if (colocatedRes.updated) {
+        epub3Updated = true
+      } else if (targetItem.extraData?.epub3File && !targetItem.extraData.epub3File.isColocated) {
+        const epub3Res = await Epub3Scanner.rescanLibraryItemEpub3(targetItem)
+        epub3Updated = epub3Res === ScanResult.UPDATED
+      }
     }
 
     if (libraryItemDataUpdated || wasUpdated || epub3Updated) {
-      SocketAuthority.libraryItemEmitter('item_updated', expandedLibraryItem)
+      SocketAuthority.libraryItemEmitter('item_updated', targetItem)
 
       await this.finalizeAuthorsAndSeriesFromScan(library.id, scanLogger)
 
@@ -201,6 +208,9 @@ class LibraryItemScanner {
     let newLibraryItem = null
     if (libraryItemData.mediaType === 'book') {
       newLibraryItem = await BookScanner.scanNewBookLibraryItem(libraryItemData, librarySettings, libraryScan)
+      if (newLibraryItem) {
+        await Epub3Scanner.syncColocatedReadAlongForItem(newLibraryItem, { emitUpdate: false })
+      }
     } else {
       newLibraryItem = await PodcastScanner.scanNewPodcastLibraryItem(libraryItemData, librarySettings, libraryScan)
     }

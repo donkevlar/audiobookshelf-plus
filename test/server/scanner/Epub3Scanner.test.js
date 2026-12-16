@@ -15,7 +15,7 @@ const { ScanResult } = require('../../../server/utils/constants')
 const parseEpub3MediaOverlays = require('../../../server/utils/parsers/parseEpub3MediaOverlays')
 const archiver = require('../../../server/libs/archiver')
 
-function createSampleEpub3(outPath, { title, author, isbn = '', epubVersion = '3.0', includeSmil = true, includeAudio = true }) {
+function createSampleEpub3(outPath, { title, author, isbn = '', extraIdentifiers = [], epubVersion = '3.0', includeSmil = true, includeAudio = true }) {
   return new Promise((resolve, reject) => {
     const output = fs.createWriteStream(outPath)
     const archive = archiver('zip', { zlib: { level: 0 } })
@@ -32,6 +32,8 @@ function createSampleEpub3(outPath, { title, author, isbn = '', epubVersion = '3
     )
 
     const isbnTag = isbn ? `<dc:identifier opf:scheme="ISBN">${isbn}</dc:identifier>` : ''
+    const extraIdTags = extraIdentifiers.map((id) => `<dc:identifier>${id}</dc:identifier>`).join('\n')
+    const authorTag = author ? `<dc:creator opf:role="aut">${author}</dc:creator>` : ''
     const smilAttr = includeSmil ? ' media-overlay="smil1"' : ''
     const smilManifest = includeSmil ? '<item id="smil1" href="ch1.smil" media-type="application/smil+xml"/>' : ''
     const audioManifest = includeSmil ? '<item id="aud1" href="ch1.mp3" media-type="audio/mpeg"/>' : ''
@@ -40,8 +42,9 @@ function createSampleEpub3(outPath, { title, author, isbn = '', epubVersion = '3
        <package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf" version="${epubVersion}">
          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
            <dc:title>${title}</dc:title>
-           <dc:creator>${author}</dc:creator>
+           ${authorTag}
            ${isbnTag}
+           ${extraIdTags}
            <meta property="media:duration">00:00:12.000</meta>
          </metadata>
          <manifest>
@@ -479,5 +482,151 @@ describe('Epub3Scanner & Separate EPUB3 Folder Configuration', () => {
 
     const stillDisabledRow = (library.settings?.homeShelves || []).find((s) => s.id === READ_ALONG_SHELF_ID)
     expect(stillDisabledRow.enabled).to.be.false
+  })
+
+  it('auto-matches via EPUB3 audible: ASIN and improved core-title normalization without false-matching sequels', async () => {
+    const addAudiobook = async ({ title, authorName, asin = null, folderName }) => {
+      const book = await Database.bookModel.create({
+        title,
+        asin,
+        duration: 50000,
+        audioFiles: [{ index: 1, ino: `a-${folderName}`, duration: 50000, metadata: { filename: `${folderName}.m4b`, ext: '.m4b', path: Path.posix.join(stdFolder.path, `${folderName}/${folderName}.m4b`), relPath: `${folderName}.m4b`, size: 1000 } }],
+        chapters: [],
+        tags: [],
+        genres: [],
+        narrators: []
+      })
+      const existingAuthor = await Database.authorModel.findOne({ where: { name: authorName, libraryId: library.id } })
+      const author = existingAuthor || (await Database.authorModel.create({ name: authorName, lastFirst: authorName, libraryId: library.id }))
+      await Database.bookAuthorModel.create({ bookId: book.id, authorId: author.id })
+      return Database.libraryItemModel.create({
+        ino: `item-${folderName}`,
+        path: Path.posix.join(stdFolder.path, folderName),
+        relPath: folderName,
+        isFile: false,
+        mediaId: book.id,
+        mediaType: 'book',
+        libraryId: library.id,
+        libraryFolderId: stdFolder.id,
+        libraryFiles: [],
+        extraData: {}
+      })
+    }
+
+    const cookbook = await addAudiobook({ title: "The Dungeon Anarchist's Cookbook (Unabridged)", authorName: 'Matt Dinniman', asin: 'B094WYX4YZ', folderName: 'Cookbook' })
+    const bystander = await addAudiobook({ title: 'The Bystander', authorName: 'Rob M. Lastrel', folderName: 'Bystander' })
+    const empire = await addAudiobook({ title: 'Empire of the Vampire', authorName: 'Jay Kristoff', folderName: 'Empire' })
+    const bedlam = await addAudiobook({ title: 'The Eye of the Bedlam Bride (Unabridged)', authorName: 'Matt Dinniman', folderName: 'Bedlam' })
+    const hwfwm1 = await addAudiobook({ title: 'He Who Fights with Monsters 1 (Unabridged)', authorName: 'Travis Deverell Shirtaloon', folderName: 'HWFWM1' })
+    const hwfwm10 = await addAudiobook({ title: 'He Who Fights with Monsters 10 (Unabridged)', authorName: 'Travis Deverell Shirtaloon', folderName: 'HWFWM10' })
+
+    // 1. Audible ASIN match even with Kindle ASIN present + series suffix vs (Unabridged)
+    await createSampleEpub3(Path.join(epub3Dir, 'Cookbook.epub'), {
+      title: "The Dungeon Anarchist's Cookbook (Dungeon Crawler Carl)",
+      author: 'Matt Dinniman',
+      extraIdentifiers: ['asin:B08V4QSV6W', 'audible:B094WYX4YZ']
+    })
+    // 2. Subtitle + parenthetical series suffix with no ASIN match
+    await createSampleEpub3(Path.join(epub3Dir, 'Bystander.epub'), {
+      title: 'The Bystander: A Horror Movie LitRPG (The Game at Carousel Book 1)',
+      author: 'Rob M. Lastrel'
+    })
+    // 3. "Series # - Title" pattern + "Last, First" author
+    await createSampleEpub3(Path.join(epub3Dir, 'Empire.epub'), {
+      title: 'Empire of the Vampire 1 - Empire of the Vampire',
+      author: 'Kristoff, Jay'
+    })
+    // 4. Missing (Unabridged) suffix
+    await createSampleEpub3(Path.join(epub3Dir, 'Bedlam.epub'), {
+      title: 'The Eye of the Bedlam Bride',
+      author: 'Matt Dinniman'
+    })
+    // 5. Subtitle vs (Unabridged) on numbered sequel (must match 10, never 1)
+    await createSampleEpub3(Path.join(epub3Dir, 'HWFWM10.epub'), {
+      title: 'He Who Fights with Monsters 10: A LitRPG Adventure',
+      author: 'Shirtaloon'
+    })
+    // 6. Distinct sequel "Dune Messiah" must NOT match existing "Dune"
+    await createSampleEpub3(Path.join(epub3Dir, 'DuneMessiah.epub'), {
+      title: 'Dune Messiah',
+      author: 'Frank Herbert'
+    })
+
+    library.settings = { ...library.settings, audiobooksOnly: true }
+    library.changed('settings', true)
+    await library.save()
+
+    const stats = await Epub3Scanner.scanEpub3Folders(library)
+    expect(stats.linked).to.equal(5)
+
+    const reloadedCookbook = await Database.libraryItemModel.getExpandedById(cookbook.id)
+    const reloadedBystander = await Database.libraryItemModel.getExpandedById(bystander.id)
+    const reloadedEmpire = await Database.libraryItemModel.getExpandedById(empire.id)
+    const reloadedBedlam = await Database.libraryItemModel.getExpandedById(bedlam.id)
+    const reloadedHwfwm1 = await Database.libraryItemModel.getExpandedById(hwfwm1.id)
+    const reloadedHwfwm10 = await Database.libraryItemModel.getExpandedById(hwfwm10.id)
+    const reloadedDune = await Database.libraryItemModel.getExpandedById(existingAudiobookItem.id)
+
+    expect(reloadedCookbook.epub3File?.metadata?.filename).to.equal('Cookbook.epub')
+    expect(reloadedBystander.epub3File?.metadata?.filename).to.equal('Bystander.epub')
+    expect(reloadedEmpire.epub3File?.metadata?.filename).to.equal('Empire.epub')
+    expect(reloadedBedlam.epub3File?.metadata?.filename).to.equal('Bedlam.epub')
+    expect(reloadedHwfwm10.epub3File?.metadata?.filename).to.equal('HWFWM10.epub')
+    expect(reloadedHwfwm1.epub3File).to.be.null
+    expect(reloadedDune.epub3File).to.be.null
+  })
+
+  it('detects co-located readalong/ EPUB3 subfolder inside audiobook dir even when audiobooksOnly is true and epub3Folders is empty', async () => {
+    const scanUtils = require('../../../server/utils/scandir')
+
+    // Enable audiobooksOnly and clear separate epub3Folders
+    library.settings = { ...library.settings, audiobooksOnly: true, epub3Folders: [] }
+    library.changed('settings', true)
+    await library.save()
+
+    // Create audiobook dir with readalong/ subfolder containing a valid EPUB3
+    const duneDir = Path.join(audiobookDir, 'Dune')
+    const readalongDir = Path.join(duneDir, 'readalong')
+    fs.mkdirSync(readalongDir, { recursive: true })
+    const colocatedEpubPath = Path.join(readalongDir, 'Dune (Readalong).epub')
+    await createSampleEpub3(colocatedEpubPath, { title: 'Dune', author: 'Frank Herbert' })
+
+    // Verify Watcher grouping recognizes readalong/*.epub under parent book dir when audiobooksOnly is true
+    const grouped = scanUtils.groupFileItemsIntoLibraryItemDirs(
+      'book',
+      [{ name: 'Dune (Readalong).epub', path: 'Dune/readalong/Dune (Readalong).epub', reldirpath: 'Dune/readalong', fullpath: colocatedEpubPath.replace(/\\/g, '/'), extension: '.epub', deep: 2 }],
+      true,
+      true
+    )
+    expect(grouped).to.deep.equal({ Dune: ['readalong/Dune (Readalong).epub'] })
+
+    // Scan attaches co-located EPUB3 onto extraData.epub3File (not media.ebookFile)
+    const stats = await Epub3Scanner.scanEpub3Folders(library)
+    expect(stats.linked).to.equal(1)
+
+    let reloaded = await Database.libraryItemModel.getExpandedById(existingAudiobookItem.id)
+    expect(reloaded.hasEpub3).to.be.true
+    expect(reloaded.epub3File?.isColocated).to.be.true
+    expect(reloaded.epub3File?.metadata?.relPath).to.equal('readalong/Dune (Readalong).epub')
+    expect(reloaded.media.ebookFile).to.be.null
+
+    // Subsequent scan with separate epub3Folders configured must preserve the co-located link
+    library.settings = { ...library.settings, epub3Folders: [{ id: 'epub3-folder-1', fullPath: epub3Dir.replace(/\\/g, '/') }] }
+    library.changed('settings', true)
+    await library.save()
+
+    const secondStats = await Epub3Scanner.scanEpub3Folders(library)
+    expect(secondStats.unlinked).to.equal(0)
+    reloaded = await Database.libraryItemModel.getExpandedById(existingAudiobookItem.id)
+    expect(reloaded.hasEpub3).to.be.true
+    expect(reloaded.epub3File?.isColocated).to.be.true
+
+    // Removing the file from readalong/ unlinks cleanly on next scan
+    fs.unlinkSync(colocatedEpubPath)
+    const removeStats = await Epub3Scanner.scanEpub3Folders(library)
+    expect(removeStats.unlinked).to.equal(1)
+    reloaded = await Database.libraryItemModel.getExpandedById(existingAudiobookItem.id)
+    expect(reloaded.hasEpub3).to.be.false
+    expect(reloaded.epub3File).to.be.null
   })
 })

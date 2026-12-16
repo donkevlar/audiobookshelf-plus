@@ -23,6 +23,21 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.39.0+absplus.4] — 2026-12-16
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.39.0` (last merged upstream commit: [`113bf039`](https://github.com/advplyr/audiobookshelf/commit/113bf039))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.39.0-absplus.4` (`donkevlar/audiobookshelf:2.39.0-absplus.4`)
+
+### Improved
+- **EPUB3 OPF Identifier Extraction (`server/utils/parsers/parseOpfMetadata.js`):** Parsed EPUB 3 prefixed `<dc:identifier>` tags (`audible:`, `asin:`, `amazon:`, `mobi-asin:`, `urn:isbn:`, `isbn:`), ONIX codelist 5 ISBN refines, and `EbookISBN` ids while ignoring UUID ASINs and collecting all ISBN/ASIN candidates so Storyteller/Calibre EPUB3s with embedded `audible:` ASINs match their audiobook counterparts directly.
+- **EPUB3 Auto-Matching (`server/scanner/Epub3Scanner.js`):** Stripped edition tags like `(Unabridged)` / `(Abridged)` / `(readaloud)`, added core-title normalization (stripping trailing parenthetical series suffixes, colon subtitles, and `Series # - Title` segments), improved `"Last, First"` author matching, and used whole-phrase matching to prevent false sequel matches (e.g. `1` vs `10` or `Dune` vs `Dune Messiah`) while auto-linking unambiguous core-title + author matches.
+- **Manual EPUB3 Sync Modals (`Epub3LinkModal.vue`, `Epub3SyncModal.vue`):** Filtered out invalid non-read-along `.epub` files in the item-level link modal, hid invalid files behind a toggle by default in the library-level sync modal, added instant title/author/path search filtering and status filter pills, and sorted suggested/unlinked valid files to the top.
+
+### Added
+- **Co-located `readalong/` Subfolder Support (`Epub3Scanner.js`, `scandir.js`, `LibraryItemScanner.js`, `LibraryScanner.js`, `BookScanner.js`):** Automatically discovers, attaches, watches, and reconciles valid EPUB3 Read-Along files placed inside a dedicated read-along subfolder (`readalong/`, `Readalong/`, `read-along/`, `readaloud/`, `read-aloud/`, `epub3/`) within an audiobook's directory — even when `audiobooksOnly` is enabled and without touching `media.ebookFile` or requiring separate `epub3Folders`.
+
+---
+
 ## [v2.39.0+absplus.3] — 2026-12-16
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.39.0` (last merged upstream commit: [`113bf039`](https://github.com/advplyr/audiobookshelf/commit/113bf039))

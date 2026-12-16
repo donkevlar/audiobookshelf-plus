@@ -26,11 +26,51 @@
 
       <div v-else-if="!files.length" class="py-12 text-center text-gray-300">
         <p class="text-base mb-1">No EPUB3 files found in configured EPUB3 folders.</p>
-        <p class="text-xs text-gray-400">Add EPUB3 folder paths in the library Details tab, then click Scan EPUB3 Folders.</p>
+        <p class="text-xs text-gray-400">
+          Add EPUB3 folder paths in the library Details tab, or place aligned .epub files inside a <code class="text-gray-200">readalong/</code> subfolder in any audiobook directory, then click Scan EPUB3 Folders.
+        </p>
       </div>
 
-      <div v-else class="space-y-3">
-        <div v-for="file in files" :key="file.path" class="p-3 rounded-md border" :class="file.isValidEpub3 === false ? 'bg-error/10 border-error/40' : 'bg-primary/60 border-white/10'">
+      <div v-else>
+        <div class="flex flex-wrap items-center gap-2 mb-3">
+          <ui-text-input
+            v-model="fileFilterQuery"
+            placeholder="Filter EPUB3 files by title, author, or path..."
+            clearable
+            class="flex-1 min-w-[220px] text-xs"
+          />
+          <div class="flex items-center gap-1">
+            <button
+              v-for="opt in statusFilterOptions"
+              :key="opt.value"
+              type="button"
+              class="px-2.5 py-1.5 text-xs rounded border cursor-pointer transition-colors"
+              :class="statusFilter === opt.value ? 'bg-info/30 border-info/60 text-white' : 'bg-primary/40 border-white/10 text-gray-300 hover:bg-primary/70'"
+              @click="statusFilter = opt.value"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+          <button
+            v-if="invalidFileCount > 0"
+            type="button"
+            class="px-2.5 py-1.5 text-xs rounded border cursor-pointer transition-colors"
+            :class="showInvalid ? 'bg-error/30 border-error/60 text-red-100' : 'bg-primary/40 border-white/10 text-gray-300 hover:bg-primary/70'"
+            @click="showInvalid = !showInvalid"
+          >
+            {{ showInvalid ? `Hide invalid (${invalidFileCount})` : `Show invalid (${invalidFileCount})` }}
+          </button>
+        </div>
+
+        <div v-if="!filteredFiles.length" class="py-10 text-center text-gray-300">
+          <p class="text-sm">No matching EPUB3 files.</p>
+          <p v-if="!showInvalid && invalidFileCount > 0 && validFileCount === 0" class="text-xs text-gray-400 mt-1">
+            All {{ invalidFileCount }} discovered .epub file(s) are invalid (missing SMIL media overlays or embedded audio). Click "Show invalid" to inspect them.
+          </p>
+        </div>
+
+        <div v-else class="space-y-3">
+          <div v-for="file in filteredFiles" :key="file.path" class="p-3 rounded-md border" :class="file.isValidEpub3 === false ? 'bg-error/10 border-error/40' : 'bg-primary/60 border-white/10'">
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div class="min-w-0 flex-1">
               <div class="flex items-center flex-wrap gap-2">
@@ -115,6 +155,7 @@
               </button>
             </div>
           </div>
+          </div>
         </div>
       </div>
     </div>
@@ -134,6 +175,9 @@ export default {
       processing: false,
       epub3Folders: [],
       files: [],
+      fileFilterQuery: '',
+      statusFilter: 'all',
+      showInvalid: false,
       searchQueries: {},
       searchResults: {},
       searchTimers: {},
@@ -154,6 +198,45 @@ export default {
     },
     invalidFileCount() {
       return this.files.filter((f) => f.isValidEpub3 === false).length
+    },
+    unlinkedValidCount() {
+      return this.files.filter((f) => f.isValidEpub3 !== false && (!f.linkedLibraryItemId || f.isStandalone)).length
+    },
+    syncedValidCount() {
+      return this.files.filter((f) => f.isValidEpub3 !== false && f.linkedLibraryItemId && !f.isStandalone).length
+    },
+    statusFilterOptions() {
+      return [
+        { value: 'all', label: `All (${this.validFileCount})` },
+        { value: 'unlinked', label: `Unlinked (${this.unlinkedValidCount})` },
+        { value: 'synced', label: `Synced (${this.syncedValidCount})` }
+      ]
+    },
+    filteredFiles() {
+      const q = (this.fileFilterQuery || '').trim().toLowerCase()
+      const rank = (f) => {
+        if (f.isValidEpub3 === false) return 0
+        if (!f.linkedLibraryItemId || f.isStandalone) return 2
+        return 1
+      }
+      return this.files
+        .filter((f) => {
+          const isInvalid = f.isValidEpub3 === false
+          if (isInvalid) {
+            if (!this.showInvalid) return false
+          } else {
+            if (this.statusFilter === 'unlinked' && f.linkedLibraryItemId && !f.isStandalone) return false
+            if (this.statusFilter === 'synced' && (!f.linkedLibraryItemId || f.isStandalone)) return false
+          }
+          if (!q) return true
+          const haystack = [f.title, f.filename, f.relPath, f.linkedLibraryItemTitle, ...(f.authors || [])].filter(Boolean).join(' ').toLowerCase()
+          return haystack.includes(q)
+        })
+        .sort((a, b) => {
+          const diff = rank(b) - rank(a)
+          if (diff !== 0) return diff
+          return (a.title || a.filename || '').localeCompare(b.title || b.filename || '')
+        })
     }
   },
   watch: {
@@ -177,6 +260,9 @@ export default {
       this.searchQueries = {}
       this.searchResults = {}
       this.searchSeq = {}
+      this.fileFilterQuery = ''
+      this.statusFilter = 'all'
+      this.showInvalid = false
     },
     async loadFiles() {
       if (!this.libraryId) return
