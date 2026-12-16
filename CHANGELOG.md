@@ -7,26 +7,26 @@ This fork extends [advplyr/audiobookshelf](https://github.com/advplyr/audiobooks
 This project uses **SemVer 2.0.0 build metadata** to track both the upstream Audiobookshelf base version and fork-specific releases without ever colliding with upstream version numbers:
 
 ```text
-<upstream-major>.<upstream-minor>.<upstream-patch>+epub3.<fork-revision>
+<upstream-major>.<upstream-minor>.<upstream-patch>+absplus.<fork-revision>
 ```
 
-- **Prefix (`2.38.0`)**: The exact last merged upstream `advplyr/audiobookshelf` release version.
-- **Suffix (`+epub3.1`)**: Monotonically increasing revision for fork additions on top of that upstream version.
+- **Prefix (`2.39.0`)**: The exact last merged upstream `advplyr/audiobookshelf` release version.
+- **Suffix (`+absplus.1`)**: Monotonically increasing revision for fork additions on top of that upstream version (formerly `+epub3.x` during the `v2.38.0` cycle).
 - **Why build metadata (`+...`)?**
   - Valid SemVer 2.0.0 (`semver.eq('2.38.0+epub3.1', '2.38.0') === true`).
   - `MigrationManager` extracts the upstream base version (`2.38.0`), so upstream SQLite migrations and rollbacks continue working cleanly.
   - Mobile apps (`audiobookshelf-app`) never mistake the fork for an older pre-release version.
   - Upstream update notifications continue comparing against `advplyr/audiobookshelf` releases so you know when a new upstream release is available to merge.
 - **Bumping rules**:
-  - Fork-only release on the same upstream base: increment `<fork-revision>` (e.g., `2.38.0+epub3.1` → `2.38.0+epub3.2`).
-  - Merging a new upstream release (e.g., `v2.39.0`): update the base version and reset `<fork-revision>` to `1` (e.g., `2.39.0+epub3.1`), and record the new upstream merge commit SHA below.
+  - Fork-only release on the same upstream base: increment `<fork-revision>` (e.g., `2.39.0+absplus.1` → `2.39.0+absplus.2`).
+  - Merging a new upstream release (e.g., `v2.39.0`): update the base version and reset `<fork-revision>` to `1` (e.g., `2.39.0+absplus.1`), and record the new upstream merge commit SHA below.
 
 ---
 
-## [v2.39.0+epub3.1] — 2026-12-15
+## [v2.39.0+absplus.1] — 2026-12-15
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.39.0` (last merged upstream commit: [`113bf039`](https://github.com/advplyr/audiobookshelf/commit/113bf039))
-- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.39.0-epub3.1` (`donkevlar/audiobookshelf:2.39.0-epub3.1`)
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.39.0-absplus.1` (`donkevlar/audiobookshelf:2.39.0-absplus.1`)
 
 ### Merged from Upstream (`v2.39.0` + post-release fixes through `113bf039`)
 - **Security & Access Control:** Scoped Socket.IO events (`item_removed`, `author_*`, `series_removed`, `library_removed`, `stream_reset`, podcast downloads, and task lists/events) by user permissions; validated user ownership on local session sync, `createEreader` permissions, root OpenID unlink protection, UUID/NUL-byte checks, multi-pass HTML sanitization, and ebook cover image extension validation.

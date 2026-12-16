@@ -2,11 +2,11 @@
 
 ## 1. Repository Overview & Versioning
 - **Fork:** `origin` = `https://github.com/donkevlar/audiobookshelf-plus.git`, `upstream` = `https://github.com/advplyr/audiobookshelf`
-- **Upstream base:** `v2.38.0` (commit `625b8542`)
+- **Upstream base:** `v2.39.0` (commit `113bf039`)
 - **Sibling repo:** Mobile Android/Capacitor app fork at `c:\Users\kevin\audiobookshelf-app` (`donkevlar/audiobookshelf-plus-app`)
-- **Versioning scheme:** `<upstream-semver>+epub3.<fork-rev>` (SemVer 2.0.0 build metadata, currently `2.38.0+epub3.18`).
+- **Versioning scheme:** `<upstream-semver>+absplus.<fork-rev>` (SemVer 2.0.0 build metadata, currently `2.39.0+absplus.1`; formerly `+epub3.<fork-rev>`).
   - Preserves upstream DB migrations and mobile app version checks.
-  - **ALWAYS bump `<fork-rev>` on every code change/release** before committing, pushing, and building Docker images (update the Docker tag to match, e.g. `2.38.0-epub3.18`).
+  - **ALWAYS bump `<fork-rev>` on every code change/release** before committing, pushing, and building Docker images (update the Docker tag to match, e.g. `2.39.0-absplus.1`).
   - When bumping the fork version, update all 6 places:
     1. `package.json` (`version`)
     2. `package-lock.json` (`version` and `packages[""].version`)
@@ -81,9 +81,9 @@
   ```powershell
   docker -H tcp://10.0.0.10:2375 build --platform linux/amd64 -t donkevlar/audiobookshelf:latest -t donkevlar/audiobookshelf:<version-with-dash> .
   ```
-  *(Replace `+` with `-` in the Docker tag, e.g. `2.38.0-epub3.6`, since Docker tags do not allow `+`.)*
+  *(Replace `+` with `-` in the Docker tag, e.g. `2.39.0-absplus.1`, since Docker tags do not allow `+`.)*
 - **Git release tag & push:**
   ```powershell
-  git tag -a v2.38.0+epub3.6 -m "Fork release v2.38.0+epub3.6 (upstream v2.38.0 @ 625b8542)"
-  git push origin master v2.38.0+epub3.6
+  git tag -a v2.39.0+absplus.1 -m "Fork release v2.39.0+absplus.1 (upstream v2.39.0 @ 113bf039)"
+  git push origin master v2.39.0+absplus.1
   ```

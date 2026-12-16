@@ -6,8 +6,8 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
-    name: 'v2.39.0+epub3.1',
-    version: '2.39.0+epub3.1',
+    name: 'v2.39.0+absplus.1',
+    version: '2.39.0+absplus.1',
     isFork: true,
     upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
     pubdate: new Date('2026-12-16T03:15:00Z'),
