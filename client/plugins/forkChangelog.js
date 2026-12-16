@@ -6,6 +6,19 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.39.0+absplus.2',
+    version: '2.39.0+absplus.2',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-16T04:12:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.39.0\` (last merged commit [\`113bf039\`](https://github.com/advplyr/audiobookshelf/commit/113bf039))
+
+### Improved
+- **EPUB3 Reader Interaction:** Single-clicking a Read-Along phrase (< 5px pointer movement) now automatically clears stale text selections and jumps playback immediately, while drags, double-clicks, and long-presses continue to select text for highlighting. Added a **Play from here** action directly on the floating highlight toolbar.`
+  },
+  {
     name: 'v2.39.0+absplus.1',
     version: '2.39.0+absplus.1',
     isFork: true,

@@ -23,6 +23,16 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.39.0+absplus.2] — 2026-12-15
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.39.0` (last merged upstream commit: [`113bf039`](https://github.com/advplyr/audiobookshelf/commit/113bf039))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.39.0-absplus.2` (`donkevlar/audiobookshelf:2.39.0-absplus.2`)
+
+### Improved
+- **EPUB3 Reader Phrase Selection & Highlighting (`client/components/readers/EpubReader.vue`):** Distinguished clicks from drags via pointer distance (`< 5px`) and press duration so single-clicking any Read-Along phrase automatically clears stale/accidental text selections and jumps playback immediately, while preserving drag, double-click, and long-press highlighting. Added a **Play from here** button to the floating text selection toolbar.
+
+---
+
 ## [v2.39.0+absplus.1] — 2026-12-15
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.39.0` (last merged upstream commit: [`113bf039`](https://github.com/advplyr/audiobookshelf/commit/113bf039))
