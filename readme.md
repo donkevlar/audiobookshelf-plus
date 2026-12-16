@@ -16,7 +16,7 @@
 
 # Audiobookshelf Plus
 
-**Audiobookshelf Plus** is an enhanced, drop-in fork of [Audiobookshelf](https://github.com/advplyr/audiobookshelf) — a self-hosted audiobook and podcast server — built for power users who want **EPUB3 Read-Along**, **Audible & Personal 5-Star Ratings**, **native Discord rich notification cards**, **custom branding & themes**, **customizable home shelves**, and **optimized audiobook streaming & SQLite performance**, while remaining 100% compatible with existing Audiobookshelf libraries and both upstream and Plus Android apps.
+**Audiobookshelf Plus** is an enhanced, drop-in fork of [Audiobookshelf](https://github.com/advplyr/audiobookshelf) (currently based on `v2.39.0`, versioned as `<upstream>+absplus.<rev>`) — a self-hosted audiobook and podcast server — built for power users and families who want **EPUB3 Read-Along**, **Multi-Profile Switching & Parental Controls**, **Smart Collections**, **Audible & Personal 5-Star Ratings**, **native Discord rich notification cards**, **custom branding & themes**, **customizable home shelves**, and **optimized audiobook streaming & SQLite performance**, while remaining 100% compatible with existing Audiobookshelf libraries, third-party integrations, and both upstream and Plus Android apps.
 
 > [!NOTE]
 > **AI-Assisted Development Notice:** The additional features, UI enhancements, tests, and optimizations introduced in this **Audiobookshelf Plus** fork were developed with the assistance of AI coding tools and reviewed/tested by the maintainer. Core server and client architecture remains based on upstream [Audiobookshelf](https://github.com/advplyr/audiobookshelf).
@@ -27,9 +27,17 @@
 
 - **EPUB3 Read-Along (SMIL 3.0 Media Overlays)**
   - Dedicated per-library EPUB3 folders with automatic matching to existing audiobooks (plus a manual link & audio-offset sync modal)
-  - Fast `?lite=1` audio-stripped EPUB streaming, HTTP 206 Range streaming for embedded audio, spoken-text highlighting, passage highlights, chapter picker, and speed presets
+  - Fast `?lite=1` audio-stripped EPUB streaming, HTTP 206 Range streaming for embedded audio, spoken-text highlighting, passage highlights, click-to-seek vs. drag-to-highlight detection with **Play from here**, chapter picker, and speed presets
+  - **Read-Along Library Filter** (`filter=read-along`), automatic **Read-along Books** home shelf, and **Read-Along Playback Sessions & Stats** (synced via standard `POST /api/session/local` so total listening time flows into all existing stats and third-party integrations, alongside dedicated **Minutes Read-Along** and **Read-Along Books** stats)
   - Per-user **EPUB3 Read-Along** permission (`epub3ReadAlong`) configurable by admins
   - Full respect for **Audiobooks Only** library mode (linked Read-Along without importing unmatched standalone EPUB3s)
+- **Netflix-Style Multi-Profile Switching**
+  - **"Who's listening?"** profile switcher in the top app bar, Account page, and `/login` screen for instant 1-click switching across multiple signed-in profiles with isolated per-profile refresh tokens and automatic per-user theme/library reload
+- **Parental Controls, Kid Profiles & Profile Switch PIN**
+  - Server-side parental policy engine supporting **Allowed/Blocked Genres**, **Blocked Tags**, **Allowed Collections**, per-book Allow/Block overrides, Account Settings Lock, and a one-click **Kid Preset** — with metadata leak protection across search, filter menus, authors, and series
+  - Optional 4–6 digit bcrypt-hashed **Profile Switch PIN** enforced server-side on profile switching (including PIN-locked exit from Kid Profiles)
+- **Smart Collection Builder**
+  - Auto-populated Smart Collections using genre, tag, narrator, rating, and explicit rules plus a **Kid-Friendly** preset (with optional Audnexus/Open Library lookup), live Preview & Review, configurable sorting (Title, Series #, Author, Year, Date Added, Duration, Server Rating), and Auto-Sync after library scans
 - **Audible Ratings & Customer Reviews**
   - Keyless Audible catalog rating lookups keyed by ASIN (7-day SQLite cache, zero schema migrations) with amber star badges on library cards and full star distribution, Performance/Story sub-ratings, and top helpful customer reviews on book pages
   - Batch **Sync Audible Ratings** job in **Settings → Libraries** (50 ASINs per request) plus automatic background refresh on book match
@@ -87,7 +95,7 @@ Measured against the same realistic **8,000-book library** (`165 MB` SQLite data
 
 ## 📱 Companion Android App
 
-Pair this server with the **[Audiobookshelf Plus Android App](https://github.com/donkevlar/audiobookshelf-plus-app)** for full EPUB3 Read-Along (streaming & offline), Audible & personal 5-star ratings with library filtering/sorting, synced server branding & per-user themes, customizable Android Auto navigation tabs, and ExoPlayer audiobook streaming optimizations.
+Pair this server with the **[Audiobookshelf Plus Android App](https://github.com/donkevlar/audiobookshelf-plus-app)** for full EPUB3 Read-Along (streaming & offline, with session/stats sync and screen-awake reading), Netflix-style multi-profile switching with Parental PIN keypad, Audible & personal 5-star ratings with library filtering/sorting, synced server branding & per-user themes, customizable Android Auto navigation tabs & profile switching, and ExoPlayer audiobook streaming optimizations.
 
 - **Repository:** [donkevlar/audiobookshelf-plus-app](https://github.com/donkevlar/audiobookshelf-plus-app)
 - **Direct APK Download:** [Latest Android Release (APK)](https://github.com/donkevlar/audiobookshelf-plus-app/releases/latest)
