@@ -23,6 +23,16 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.39.0+absplus.5] — 2026-12-16
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.39.0` (last merged upstream commit: [`113bf039`](https://github.com/advplyr/audiobookshelf/commit/113bf039))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.39.0-absplus.5` (`donkevlar/audiobookshelf:2.39.0-absplus.5`)
+
+### Added
+- **Read-Along Cover Badge (`client/components/cards/LazyBookCard.vue`):** Added a compact top-left **Read-Along** badge (`auto_stories` icon + `Read-Along` label) on book covers in the web client for items with EPUB3 Read-Along support (gated by the user's EPUB3 Read-Along permission and automatically offset below RSS/share icons when present), matching the mobile app.
+
+---
+
 ## [v2.39.0+absplus.4] — 2026-12-16
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.39.0` (last merged upstream commit: [`113bf039`](https://github.com/advplyr/audiobookshelf/commit/113bf039))

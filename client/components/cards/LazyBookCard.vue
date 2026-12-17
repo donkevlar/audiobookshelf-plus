@@ -93,6 +93,17 @@
           <span class="material-symbols" aria-hidden="true" :style="{ fontSize: 1.5 + 'em' }">public</span>
         </div>
 
+        <!-- Read-Along Badge -->
+        <div
+          cy-id="readAlongBadge"
+          v-if="hasReadAlong && !booksInSeries && !isPodcast && !isHovering && !isSelectionMode && !processing"
+          class="absolute rounded-md bg-black/80 backdrop-blur-xs box-shadow-md z-10 flex items-center gap-1 pointer-events-none"
+          :style="{ top: readAlongBadgeTop, left: 0.375 + 'em', padding: `0.15em 0.4em` }"
+        >
+          <span class="material-symbols text-amber-400 leading-none" :style="{ fontSize: 0.85 + 'em' }">auto_stories</span>
+          <span class="text-white font-semibold leading-none" :style="{ fontSize: 0.72 + 'em' }">Read-Along</span>
+        </div>
+
         <!-- Series sequence -->
         <div cy-id="seriesSequence" v-if="seriesSequence && !isHovering && !isSelectionMode" class="absolute rounded-lg bg-black/90 box-shadow-md z-10" :style="{ top: 0.375 + 'em', right: 0.375 + 'em', padding: `${0.1}em ${0.25}em` }">
           <p :style="{ fontSize: 0.8 + 'em' }">#{{ seriesSequence }}</p>
@@ -269,6 +280,18 @@ export default {
     },
     ebookFormat() {
       return this.media.ebookFormat
+    },
+    userCanAccessEpub3ReadAlong() {
+      return this.store.getters['user/getUserCanAccessEpub3ReadAlong']
+    },
+    hasReadAlong() {
+      if (!this.userCanAccessEpub3ReadAlong) return false
+      return !!(this._libraryItem.hasEpub3 || this._libraryItem.epub3File || (this.media.ebookFile?.hasMediaOverlays && this.media.ebookFile?.hasEmbeddedAudio))
+    },
+    readAlongBadgeTop() {
+      if (this.rssFeed && this.mediaItemShare) return '4em'
+      if (this.rssFeed || this.mediaItemShare) return '2.15em'
+      return '0.375em'
     },
     showAudibleRatings() {
       return this.store.getters['getShowAudibleRatings']

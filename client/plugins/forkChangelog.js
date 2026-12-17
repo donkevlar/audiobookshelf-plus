@@ -6,6 +6,19 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.39.0+absplus.5',
+    version: '2.39.0+absplus.5',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-17T04:25:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.39.0\` (last merged commit [\`113bf039\`](https://github.com/advplyr/audiobookshelf/commit/113bf039))
+
+### Added
+- **Read-Along Cover Badge:** Added a top-left **Read-Along** badge on book covers in the web client for items with EPUB3 Read-Along support, matching the mobile app.`
+  },
+  {
     name: 'v2.39.0+absplus.4',
     version: '2.39.0+absplus.4',
     isFork: true,
