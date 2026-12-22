@@ -454,7 +454,7 @@ describe('PodcastController batch episode endpoints', () => {
       expect(queryOptions.attributes).to.deep.equal(['id', 'libraryId', 'mediaId', 'mediaType', 'path'])
       expect(queryOptions.attributes).to.not.include('libraryFiles')
       expect(queryOptions.include[0].required).to.be.true
-      expect(queryOptions.include[0].attributes).to.deep.equal(['id', 'explicit', 'tags'])
+      expect(queryOptions.include[0].attributes).to.deep.equal(['id', 'explicit', 'tags', 'genres'])
     })
 
     it('returns 500 when a database query throws unexpectedly', async () => {

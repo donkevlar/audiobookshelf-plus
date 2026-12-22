@@ -58,13 +58,14 @@ class NotificationManager {
     }
   }
 
-  buildItemUrls(libraryItemId) {
+  buildItemUrls(libraryItemId, libraryId = null) {
     const publicUrl = Database.notificationSettings?.publicUrl || null
     if (!publicUrl || !libraryItemId) {
       return { itemUrl: '', coverUrl: '' }
     }
+    const itemPath = libraryId ? `/library/${libraryId}/item/${libraryItemId}` : `/item/${libraryItemId}`
     return {
-      itemUrl: `${publicUrl}/item/${libraryItemId}`,
+      itemUrl: `${publicUrl}${itemPath}`,
       coverUrl: `${publicUrl}/api/items/${libraryItemId}/cover`
     }
   }
@@ -106,7 +107,7 @@ class NotificationManager {
 
       const library = await Database.libraryModel.findByPk(expanded.libraryId, { attributes: ['id', 'name'] })
       const book = expanded.media
-      const { itemUrl, coverUrl } = this.buildItemUrls(expanded.id)
+      const { itemUrl, coverUrl } = this.buildItemUrls(expanded.id, expanded.libraryId)
 
       const seriesStr = (book.series || [])
         .map((s) => (s.bookSeries?.sequence ? `${s.name} #${s.bookSeries.sequence}` : s.name))
@@ -162,7 +163,7 @@ class NotificationManager {
 
       const library = await Database.libraryModel.findByPk(expanded.libraryId, { attributes: ['id', 'name'] })
       const book = expanded.media
-      const { itemUrl, coverUrl } = this.buildItemUrls(expanded.id)
+      const { itemUrl, coverUrl } = this.buildItemUrls(expanded.id, expanded.libraryId)
       const seriesStr = (book.series || [])
         .map((s) => (s.bookSeries?.sequence ? `${s.name} #${s.bookSeries.sequence}` : s.name))
         .filter(Boolean)
@@ -206,7 +207,7 @@ class NotificationManager {
     try {
       const library = await Database.libraryModel.findByPk(libraryItem.libraryId, { attributes: ['id', 'name'] })
       const book = libraryItem.media
-      const { itemUrl, coverUrl } = this.buildItemUrls(libraryItem.id)
+      const { itemUrl, coverUrl } = this.buildItemUrls(libraryItem.id, libraryItem.libraryId)
       const seriesStr = (book.series || [])
         .map((s) => (s.bookSeries?.sequence ? `${s.name} #${s.bookSeries.sequence}` : s.name))
         .filter(Boolean)
@@ -248,7 +249,7 @@ class NotificationManager {
 
     Logger.debug(`[NotificationManager] onPodcastEpisodeDownloaded: Episode "${episode.title}" for podcast ${libraryItem.media.title}`)
     const library = await Database.libraryModel.findByPk(libraryItem.libraryId)
-    const { itemUrl, coverUrl } = this.buildItemUrls(libraryItem.id)
+    const { itemUrl, coverUrl } = this.buildItemUrls(libraryItem.id, libraryItem.libraryId)
     const eventData = {
       libraryItemId: libraryItem.id,
       libraryId: libraryItem.libraryId,
@@ -436,6 +437,26 @@ class NotificationManager {
     }, Database.notificationSettings.notificationDelay)
   }
 
+  async resolveFallbackLogoPath() {
+    const candidates = []
+    if (global.MetadataPath) {
+      for (const ext of ['png', 'jpg', 'jpeg', 'webp']) {
+        candidates.push(Path.join(global.MetadataPath, 'branding', `icon.${ext}`))
+      }
+    }
+    if (process.env.REACT_CLIENT_PATH && String(process.env.REACT_CLIENT_PATH).trim()) {
+      candidates.push(Path.resolve(process.env.REACT_CLIENT_PATH, 'public', 'Logo.png'))
+    }
+    candidates.push(Path.join(global.appRoot || process.cwd(), 'images', 'Logo.png'))
+
+    for (const candidate of candidates) {
+      if (await fs.pathExists(candidate)) {
+        return candidate
+      }
+    }
+    return null
+  }
+
   async resolveCoverAttachment(coverPath) {
     if (!coverPath || typeof coverPath !== 'string') return null
     try {
@@ -520,21 +541,15 @@ class NotificationManager {
       } catch {}
 
       if (!testData.coverPath) {
-        const fallbackLogo = Path.join(global.appRoot || process.cwd(), 'client', 'dist', 'Logo.png')
-        const devFallbackLogo = Path.join(global.appRoot || process.cwd(), 'client', 'static', 'Logo.png')
-        if (await fs.pathExists(fallbackLogo)) {
+        const fallbackLogo = await this.resolveFallbackLogoPath()
+        if (fallbackLogo) {
           testData.coverPath = fallbackLogo
-        } else if (await fs.pathExists(devFallbackLogo)) {
-          testData.coverPath = devFallbackLogo
         }
       }
     } else if (notification.eventName === 'onPodcastEpisodeDownloaded') {
-      const fallbackLogo = Path.join(global.appRoot || process.cwd(), 'client', 'dist', 'Logo.png')
-      const devFallbackLogo = Path.join(global.appRoot || process.cwd(), 'client', 'static', 'Logo.png')
-      if (await fs.pathExists(fallbackLogo)) {
+      const fallbackLogo = await this.resolveFallbackLogoPath()
+      if (fallbackLogo) {
         testData.coverPath = fallbackLogo
-      } else if (await fs.pathExists(devFallbackLogo)) {
-        testData.coverPath = devFallbackLogo
       }
     }
 

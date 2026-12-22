@@ -10,7 +10,7 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 <upstream-major>.<upstream-minor>.<upstream-patch>+absplus.<fork-revision>
 ```
 
-- **Prefix (`2.39.0`)**: The exact last merged upstream `advplyr/audiobookshelf` release version.
+- **Prefix (`3.0.0`)**: The exact last merged upstream `advplyr/audiobookshelf` release version.
 - **Suffix (`+absplus.1`)**: Monotonically increasing revision for fork additions on top of that upstream version (formerly `+epub3.x` during the `v2.38.0` cycle).
 - **Why build metadata (`+...`)?**
   - Valid SemVer 2.0.0 (`semver.eq('2.38.0+epub3.1', '2.38.0') === true`).
@@ -20,6 +20,21 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 - **Bumping rules**:
   - Fork-only release on the same upstream base: increment `<fork-revision>` (e.g., `2.39.0+absplus.1` → `2.39.0+absplus.2`).
   - Merging a new upstream release (e.g., `v2.39.0`): update the base version and reset `<fork-revision>` to `1` (e.g., `2.39.0+absplus.1`), and record the new upstream merge commit SHA below.
+
+---
+
+## [v3.0.0+absplus.1] — 2026-12-22
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v3.0.0` (last merged upstream commit: [`6ab988ea`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:3.0.0-absplus.1` (`donkevlar/audiobookshelf:3.0.0-absplus.1`)
+
+### Merged Upstream (`v3.0.0`)
+- **React Web Client Architecture (`Server.js`, `Dockerfile`, `scripts/fetch-client-react-runtime.js`, `package.json`):** Removed the legacy Nuxt/Vue `client/` directory in favor of the standalone React/Next.js web client ([audiobookshelf/audiobookshelf-client-react](https://github.com/audiobookshelf/audiobookshelf-client-react), pinned to `v1.0.1`), served via `REACT_CLIENT_PATH` and fetched at build time via `npm run fetch-client` (with optional `CLIENT_REACT_REPOSITORY` and `CLIENT_REACT_RELEASE` Docker build args).
+- **Auth & Security Fixes (`Auth.js`, `User.js`, `UserController.js`, `LibraryItemController.js`, `PlaybackSessionManager.js`, `Stream.js`, `Database.js`):** Removed legacy static user tokens (`token`/`isOldToken`, `generateAccessToken`, `Stream.userToken`), tightened raw cover image extension validation, enforced per-item batch access checks in `batchQuickMatch` & `batchScan` (preserving `extraData` and `genres` for Plus EPUB3 & Parental Controls), and enforced `checkCanAccessLibraryItem` in `syncLocalSession`.
+- **Preserved All Audiobookshelf Plus Server Features:** EPUB3 Read-Along scanner/manifest/audio streaming/lite cache, Multi-Profile Switch PIN & background logout, Parental Controls & Kid Profiles, Smart Collections, Audible & Personal 5-Star Ratings, Library Home Customizer, Branding `/status` & `/public/branding/icon`, Rich Discord/Webhook Notifications, Streaming/HLS optimizations, and SQLite performance pragmas & indexes.
+
+### Changed
+- **Notification Item URLs & Fallback Artwork for v3 (`NotificationManager.js`, `Notification.js`):** Updated generated item links to the v3 React route `${publicUrl}/library/${libraryId}/item/${libraryItemId}` (falling back to `/item/${libraryItemId}` if `libraryId` is unavailable) and updated fallback notification logo resolution to check custom branding icons (`MetadataPath/branding/icon.*`), `${REACT_CLIENT_PATH}/public/Logo.png`, and `/app/images/Logo.png`.
 
 ---
 

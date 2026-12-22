@@ -75,7 +75,6 @@ describe('User epub3ReadAlong permission', () => {
       username: 'legacy',
       email: null,
       type: 'user',
-      token: 'tok',
       isActive: true,
       isLocked: false,
       createdAt: new Date(1000),

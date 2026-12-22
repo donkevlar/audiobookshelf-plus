@@ -37,7 +37,7 @@ describe('Rich Webhook Notification Engine (Bookshelf Traveler Cards)', () => {
         bookDuration: '16h 10m',
         hasEpub3: 'Yes',
         addedAt: '2026-12-04T12:00:00.000Z',
-        itemUrl: 'https://books.example.com/item/item-123',
+        itemUrl: 'https://books.example.com/library/lib-1/item/item-123',
         coverUrl: 'https://books.example.com/api/items/item-123/cover'
       },
       {
@@ -52,7 +52,7 @@ describe('Rich Webhook Notification Engine (Bookshelf Traveler Cards)', () => {
     expect(payload.embeds).to.have.lengthOf(1)
     const embed = payload.embeds[0]
     expect(embed.title).to.equal('Project Hail Mary')
-    expect(embed.url).to.equal('https://books.example.com/item/item-123')
+    expect(embed.url).to.equal('https://books.example.com/library/lib-1/item/item-123')
     expect(embed.color).to.equal(0x1ad691)
     expect(embed.image.url).to.equal('https://books.example.com/api/items/item-123/cover')
     expect(embed.footer.text).to.equal('Audiobookshelf Plus • Audiobooks')
@@ -168,9 +168,31 @@ describe('Rich Webhook Notification Engine (Bookshelf Traveler Cards)', () => {
     expect(NotificationManager.isDuplicateDelivery(notif.id, 'onBookAdded', { libraryItemId: 'li-1' })).to.equal(true)
   })
 
+  it('builds v3 /library/:libraryId/item/:id URLs with /item/:id fallback when libraryId is omitted', () => {
+    const settings = new NotificationSettings()
+    settings.update({ publicUrl: 'https://books.example.com' })
+    sinon.stub(Database, 'notificationSettings').get(() => settings)
+
+    expect(NotificationManager.buildItemUrls('item-123', 'lib-1')).to.deep.equal({
+      itemUrl: 'https://books.example.com/library/lib-1/item/item-123',
+      coverUrl: 'https://books.example.com/api/items/item-123/cover'
+    })
+    expect(NotificationManager.buildItemUrls('item-123')).to.deep.equal({
+      itemUrl: 'https://books.example.com/item/item-123',
+      coverUrl: 'https://books.example.com/api/items/item-123/cover'
+    })
+
+    const notif = new Notification()
+    notif.setData({ eventName: 'onBookAdded', deliveryType: 'discord', titleTemplate: '{{bookTitle}}', bodyTemplate: '{{bookAuthor}}', enabled: true })
+    const withLib = notif.getDiscordPayload({ libraryItemId: 'item-123', libraryId: 'lib-1', bookTitle: 'Dune', bookAuthor: 'Frank Herbert' }, { publicUrl: 'https://books.example.com' })
+    expect(withLib.embeds[0].url).to.equal('https://books.example.com/library/lib-1/item/item-123')
+    const withoutLib = notif.getDiscordPayload({ libraryItemId: 'item-123', bookTitle: 'Dune', bookAuthor: 'Frank Herbert' }, { publicUrl: 'https://books.example.com' })
+    expect(withoutLib.embeds[0].url).to.equal('https://books.example.com/item/item-123')
+  })
+
   it('uploads local coverPath directly to Discord as multipart attachment://cover.png so private/LAN servers always show artwork', async () => {
     const Path = require('path')
-    const logoPath = Path.join(process.cwd(), 'client', 'static', 'Logo.png')
+    const logoPath = Path.join(process.cwd(), 'images', 'Logo.png')
     const settings = new NotificationSettings()
     settings.createNotification({
       eventName: 'onBookAdded',

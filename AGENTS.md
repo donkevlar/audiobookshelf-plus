@@ -1,19 +1,17 @@
-# AGENTS.md — `donkevlar/audiobookshelf` (Server + Web Client Fork)
+# AGENTS.md — `donkevlar/audiobookshelf` (Server Fork)
 
 ## 1. Repository Overview & Versioning
 - **Fork:** `origin` = `https://github.com/donkevlar/audiobookshelf-plus.git`, `upstream` = `https://github.com/advplyr/audiobookshelf`
-- **Upstream base:** `v2.39.0` (commit `113bf039`)
+- **Upstream base:** `v3.0.0` (commit `6ab988ea`)
+- **Web client:** Separate React/Next.js repository (`audiobookshelf/audiobookshelf-client-react`), pinned by `clientReactRelease` in `package.json` and fetched into `client-react` via `npm run fetch-client` (`REACT_CLIENT_PATH`).
 - **Sibling repo:** Mobile Android/Capacitor app fork at `c:\Users\kevin\audiobookshelf-app` (`donkevlar/audiobookshelf-plus-app`)
-- **Versioning scheme:** `<upstream-semver>+absplus.<fork-rev>` (SemVer 2.0.0 build metadata, currently `2.39.0+absplus.1`; formerly `+epub3.<fork-rev>`).
+- **Versioning scheme:** `<upstream-semver>+absplus.<fork-rev>` (SemVer 2.0.0 build metadata, currently `3.0.0+absplus.1`; formerly `+epub3.<fork-rev>`).
   - Preserves upstream DB migrations and mobile app version checks.
-  - **ALWAYS bump `<fork-rev>` on every code change/release** before committing, pushing, and building Docker images (update the Docker tag to match, e.g. `2.39.0-absplus.1`).
-  - When bumping the fork version, update all 6 places:
+  - **ALWAYS bump `<fork-rev>` on every code change/release** before committing, pushing, and building Docker images (update the Docker tag to match, e.g. `3.0.0-absplus.1`).
+  - When bumping the fork version, update all 3 places:
     1. `package.json` (`version`)
     2. `package-lock.json` (`version` and `packages[""].version`)
-    3. `client/package.json` (`version`)
-    4. `client/package-lock.json` (`version` and `packages[""].version`)
-    5. `CHANGELOG.md`
-    6. `client/plugins/forkChangelog.js` (`forkReleases` array)
+    3. `CHANGELOG.md`
 - **Git identity:** `donkevlar <donkevlar@users.noreply.github.com>`
 
 ## 2. Custom Fork Features & Key Files
@@ -73,17 +71,18 @@
   node node_modules/typescript/bin/tsc -p tsconfig.server.json
   ```
 - **Full server test suite:** `npm test` (or `tsc` + `node node_modules/mocha/bin/mocha.js dist-server/test`)
-- **Web client static generate:**
+- **Fetch pinned React web client runtime (`client-react/`):**
   ```powershell
-  Set-Location client; node node_modules/nuxt/bin/nuxt.js generate
+  node scripts/fetch-client-react-runtime.js --out client-react
   ```
+  *(Uses `audiobookshelf/audiobookshelf-client-react` pinned by `clientReactRelease` in `package.json`; override with `CLIENT_REACT_REPOSITORY` / `CLIENT_REACT_RELEASE`, or point `REACT_CLIENT_PATH` / `ReactClientPath` in `dev.js` at a local React client checkout.)*
 - **Remote Docker build (Linux amd64 host at `10.0.0.10:2375`):**
   ```powershell
   docker -H tcp://10.0.0.10:2375 build --platform linux/amd64 -t donkevlar/audiobookshelf:latest -t donkevlar/audiobookshelf:<version-with-dash> .
   ```
-  *(Replace `+` with `-` in the Docker tag, e.g. `2.39.0-absplus.1`, since Docker tags do not allow `+`.)*
+  *(Replace `+` with `-` in the Docker tag, e.g. `3.0.0-absplus.1`, since Docker tags do not allow `+`. Pass `--build-arg CLIENT_REACT_REPOSITORY=... --build-arg CLIENT_REACT_RELEASE=...` to bundle a custom React client fork.)*
 - **Git release tag & push:**
   ```powershell
-  git tag -a v2.39.0+absplus.1 -m "Fork release v2.39.0+absplus.1 (upstream v2.39.0 @ 113bf039)"
-  git push origin master v2.39.0+absplus.1
+  git tag -a v3.0.0+absplus.1 -m "Fork release v3.0.0+absplus.1 (upstream v3.0.0 @ 6ab988ea)"
+  git push origin master v3.0.0+absplus.1
   ```

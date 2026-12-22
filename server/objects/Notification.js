@@ -292,7 +292,7 @@ class Notification {
     if (data.itemUrl && /^https?:\/\//i.test(data.itemUrl)) {
       embed.url = data.itemUrl
     } else if (publicUrl && data.libraryItemId && !String(data.libraryItemId).endsWith('_test')) {
-      embed.url = `${publicUrl}/item/${data.libraryItemId}`
+      embed.url = data.libraryId ? `${publicUrl}/library/${data.libraryId}/item/${data.libraryItemId}` : `${publicUrl}/item/${data.libraryItemId}`
     }
 
     const attachmentUrl = context.attachmentFilename ? `attachment://${context.attachmentFilename}` : null

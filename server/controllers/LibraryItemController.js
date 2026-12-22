@@ -11,6 +11,7 @@ const Database = require('../Database')
 
 const zipHelpers = require('../utils/zipHelpers')
 const { reqSupportsWebp, clampPositiveInt, isUUID } = require('../utils/index')
+const globals = require('../utils/globals')
 const { ScanResult, AudioMimeType } = require('../utils/constants')
 const { getAudioMimeTypeFromExtname, encodeUriPath } = require('../utils/fileUtils')
 const { streamAudioFile } = require('../utils/audioStreamHelper')
@@ -421,6 +422,11 @@ class LibraryItemController {
       if (!coverPath || !(await fs.pathExists(coverPath))) {
         return res.sendStatus(404)
       }
+      const coverExt = Path.extname(coverPath).slice(1).toLowerCase()
+      if (!globals.SupportedImageTypes.includes(coverExt)) {
+        Logger.warn(`[LibraryItemController] Raw cover for "${libraryItemId}" has unsupported extension "${coverExt}"`)
+        return res.sendStatus(400)
+      }
       // any value
       if (global.XAccel) {
         const encodedURI = encodeUriPath(global.XAccel + coverPath)
@@ -808,6 +814,10 @@ class LibraryItemController {
       return res.sendStatus(400)
     }
 
+    if (!ensureUserCanAccessLibraryItemsForBatch(req, res, libraryItems)) {
+      return
+    }
+
     res.sendStatus(200)
 
     const reqBodyOptions = req.body.options || {}
@@ -859,10 +869,18 @@ class LibraryItemController {
       where: {
         id: req.body.libraryItemIds
       },
-      attributes: ['id', 'libraryId', 'isFile', 'extraData']
+      attributes: ['id', 'mediaId', 'libraryId', 'isFile', 'mediaType', 'extraData'],
+      include: [
+        { model: Database.bookModel, attributes: ['id', 'explicit', 'tags', 'genres'] },
+        { model: Database.podcastModel, attributes: ['id', 'explicit', 'tags', 'genres'] }
+      ]
     })
     if (!libraryItems?.length) {
       return res.sendStatus(400)
+    }
+
+    if (!ensureUserCanAccessLibraryItemsForBatch(req, res, libraryItems)) {
+      return
     }
 
     res.sendStatus(200)

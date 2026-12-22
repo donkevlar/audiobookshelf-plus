@@ -16,7 +16,10 @@
 
 # Audiobookshelf Plus
 
-**Audiobookshelf Plus** is an enhanced, drop-in fork of [Audiobookshelf](https://github.com/advplyr/audiobookshelf) (currently based on `v2.39.0`, versioned as `<upstream>+absplus.<rev>`) — a self-hosted audiobook and podcast server — built for power users and families who want **EPUB3 Read-Along**, **Multi-Profile Switching & Parental Controls**, **Smart Collections**, **Audible & Personal 5-Star Ratings**, **native Discord rich notification cards**, **custom branding & themes**, **customizable home shelves**, and **optimized audiobook streaming & SQLite performance**, while remaining 100% compatible with existing Audiobookshelf libraries, third-party integrations, and both upstream and Plus Android apps.
+**Audiobookshelf Plus** is an enhanced, drop-in fork of [Audiobookshelf](https://github.com/advplyr/audiobookshelf) (currently based on `v3.0.0`, versioned as `<upstream>+absplus.<rev>`) — a self-hosted audiobook and podcast server — built for power users and families who want **EPUB3 Read-Along**, **Multi-Profile Switching & Parental Controls**, **Smart Collections**, **Audible & Personal 5-Star Ratings**, **native Discord rich notification cards**, **custom branding & themes**, **customizable home shelves**, and **optimized audiobook streaming & SQLite performance**, while remaining 100% compatible with existing Audiobookshelf libraries, third-party integrations, and both upstream and Plus Android apps.
+
+> [!NOTE]
+> In Audiobookshelf v3, the web client is a separate React/Next.js application ([audiobookshelf-client-react](https://github.com/audiobookshelf/audiobookshelf-client-react)) fetched at build time via `npm run fetch-client`.
 
 > [!NOTE]
 > **AI-Assisted Development Notice:** The additional features, UI enhancements, tests, and optimizations introduced in this **Audiobookshelf Plus** fork were developed with the assistance of AI coding tools and reviewed/tested by the maintainer. Core server and client architecture remains based on upstream [Audiobookshelf](https://github.com/advplyr/audiobookshelf).
@@ -146,16 +149,20 @@ Everything from upstream Audiobookshelf is preserved:
 
 ---
 
-## 🛠️ Building from Source
+## 🛠️ Building & Running from Source (v3)
 
-Requires **Node.js 24** and **FFmpeg**:
+Requires **Node.js 24** and **FFmpeg**. In v3, the web client lives in [audiobookshelf-client-react](https://github.com/audiobookshelf/audiobookshelf-client-react) and must be fetched (or pointed to via `REACT_CLIENT_PATH` / `ReactClientPath` in `dev.js`) before starting the server:
 
 ```sh
 npm ci
-cd client && npm ci && npm run generate && cd ..
+npm run fetch-client
 npm run build:server
 npm test
 ```
+
+- `npm run fetch-client` downloads the React client runtime pinned by `clientReactRelease` in `package.json` into `client-react` (override with `CLIENT_REACT_REPOSITORY` / `CLIENT_REACT_RELEASE`).
+- Run `npm run dev` to compile and start the server in development mode (uses `client-react` by default, or point `ReactClientPath` in `dev.js` at a local clone of `audiobookshelf-client-react` for hot reload).
+- Outside of development, set the `REACT_CLIENT_PATH` environment variable to the extracted client runtime directory.
 
 ---
 
