@@ -12,6 +12,7 @@ on:
     tags:
       - 'v*'
     paths:
+      - 'client-react/**'
       - 'scripts/**'
       - 'server/**'
       - 'index.js'

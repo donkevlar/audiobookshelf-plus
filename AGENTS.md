@@ -3,9 +3,9 @@
 ## 1. Repository Overview & Versioning
 - **Fork:** `origin` = `https://github.com/donkevlar/audiobookshelf-plus.git`, `upstream` = `https://github.com/advplyr/audiobookshelf`
 - **Upstream base:** `v3.0.0` (commit `6ab988ea`)
-- **Web client:** Separate React/Next.js repository (`audiobookshelf/audiobookshelf-client-react`), pinned by `clientReactRelease` in `package.json` and fetched into `client-react` via `npm run fetch-client` (`REACT_CLIENT_PATH`).
+- **Web client:** Vendored React/Next.js client in `client-react/` (forked from `audiobookshelf/audiobookshelf-client-react` `v1.0.1` with all Audiobookshelf Plus UI modules). Built directly in `Dockerfile` Stage 0 (`pnpm build && pnpm assemble-runtime`).
 - **Sibling repo:** Mobile Android/Capacitor app fork at `c:\Users\kevin\audiobookshelf-app` (`donkevlar/audiobookshelf-plus-app`)
-- **Versioning scheme:** `<upstream-semver>+absplus.<fork-rev>` (SemVer 2.0.0 build metadata, currently `3.0.0+absplus.1`; formerly `+epub3.<fork-rev>`).
+- **Versioning scheme:** `<upstream-semver>+absplus.<fork-rev>` (SemVer 2.0.0 build metadata, currently `3.0.0+absplus.2`; formerly `+epub3.<fork-rev>`).
   - Preserves upstream DB migrations and mobile app version checks.
   - **ALWAYS bump `<fork-rev>` on every code change/release** before committing, pushing, and building Docker images (update the Docker tag to match, e.g. `3.0.0-absplus.1`).
   - When bumping the fork version, update all 3 places:

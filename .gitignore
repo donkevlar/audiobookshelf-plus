@@ -8,7 +8,10 @@
 /media/
 /metadata/
 /plugins/
-/client-react/
+/client-react/.next/
+/client-react/dist/
+/client-react/out/
+/client-react/public/vendor/
 # Build output left over from the removed Vue client
 /client/.nuxt/
 /client/dist/

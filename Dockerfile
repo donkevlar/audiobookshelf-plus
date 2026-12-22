@@ -1,16 +1,21 @@
 ARG NUSQLITE3_DIR="/usr/local/lib/nusqlite3"
 ARG NUSQLITE3_PATH="${NUSQLITE3_DIR}/libnusqlite3.so"
 
-### STAGE 0: Fetch the pinned React client runtime. ###
-FROM --platform=$BUILDPLATFORM node:24-alpine AS fetch-client
+### STAGE 0: Build the bundled Audiobookshelf Plus React client runtime ###
+FROM --platform=$BUILDPLATFORM node:24-alpine AS build-client
 
-ARG CLIENT_REACT_REPOSITORY
-ARG CLIENT_REACT_RELEASE
+RUN apk add --no-cache git
+RUN npm install -g pnpm@12.11.2
 
-WORKDIR /fetch
-COPY package.json /fetch/package.json
-COPY scripts/fetch-client-react-runtime.js /fetch/scripts/fetch-client-react-runtime.js
-RUN node scripts/fetch-client-react-runtime.js --out /out/client-react
+WORKDIR /client-react
+ENV CYPRESS_INSTALL_BINARY=0
+ENV NEXT_TELEMETRY_DISABLED=1
+
+COPY client-react/package.json client-react/pnpm-lock.yaml client-react/pnpm-workspace.yaml client-react/.npmrc /client-react/
+RUN pnpm install --frozen-lockfile --ignore-scripts
+
+COPY client-react /client-react
+RUN pnpm build && pnpm assemble-runtime && mkdir -p /out && mv /client-react/dist/client-react /out/client-react
 
 # Apply the default base path at build time, so a container with the default
 # ROUTER_BASE_PATH doesn't rewrite .next at startup.
@@ -75,7 +80,7 @@ WORKDIR /app
 # Keep .next writable for any user: Next writes its image cache to .next/cache,
 # and a custom ROUTER_BASE_PATH is applied at startup. If .next/cache can't be
 # written to, the client turns off Next's disk caches.
-COPY --from=fetch-client /out/client-react /app/client-react
+COPY --from=build-client /out/client-react /app/client-react
 RUN chmod -R a+rwX /app/client-react/.next
 COPY --from=build-server /server /app
 COPY --from=build-server ${NUSQLITE3_PATH} ${NUSQLITE3_PATH}

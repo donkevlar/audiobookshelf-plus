@@ -1,0 +1,96 @@
+'use client'
+
+import EreaderOverlay from '@/components/ereader/EreaderOverlay'
+import { useUser } from '@/contexts/UserContext'
+import { createContext, ReactNode, useCallback, useContext, useMemo, useState } from 'react'
+
+export interface OpenEreaderParams {
+  libraryItemId: string
+  libraryId?: string
+  title: string
+  ebookFormat: string
+  epubsAllowScriptedContent: boolean
+  /** When set, load this specific ebook file instead of the primary ebook */
+  fileId?: string
+  /** When false, open without resuming saved progress (defaults to true) */
+  keepProgress?: boolean
+  /** When true, open in EPUB3 Read-Along mode with SMIL media overlays & synced audio */
+  readAlong?: boolean
+}
+
+interface EreaderSession extends OpenEreaderParams {
+  /** Snapshot at open time so progress saves do not re-trigger the reader. */
+  savedEbookLocation?: string | number
+  savedEbookProgress?: number
+  savedCurrentTime?: number
+}
+
+interface EreaderContextType {
+  openEreader: (params: OpenEreaderParams) => void
+  closeEreader: () => void
+}
+
+const EreaderContext = createContext<EreaderContextType | undefined>(undefined)
+
+export function EreaderProvider({ children }: { children: ReactNode }) {
+  const { userMediaProgress } = useUser()
+  const [session, setSession] = useState<EreaderSession | null>(null)
+
+  const openEreader = useCallback(
+    (params: OpenEreaderParams) => {
+      const keepProgress = params.keepProgress !== false
+      const progress = keepProgress ? userMediaProgress.getForLibraryItem(params.libraryItemId) : undefined
+      setSession({
+        ...params,
+        keepProgress,
+        savedEbookLocation: keepProgress ? progress?.ebookLocation : undefined,
+        savedEbookProgress: keepProgress ? progress?.ebookProgress : undefined,
+        savedCurrentTime: keepProgress ? progress?.currentTime : undefined
+      })
+    },
+    [userMediaProgress]
+  )
+
+  const closeEreader = useCallback(() => {
+    setSession(null)
+  }, [])
+
+  const value = useMemo(
+    () => ({
+      openEreader,
+      closeEreader
+    }),
+    [openEreader, closeEreader]
+  )
+
+  return (
+    <EreaderContext.Provider value={value}>
+      {children}
+      {session && (
+        <EreaderOverlay
+          isOpen
+          libraryItemId={session.libraryItemId}
+          libraryId={session.libraryId}
+          title={session.title}
+          ebookFormat={session.ebookFormat}
+          epubsAllowScriptedContent={session.epubsAllowScriptedContent}
+          fileId={session.fileId}
+          keepProgress={session.keepProgress !== false}
+          readAlong={session.readAlong}
+          savedEbookLocation={session.savedEbookLocation}
+          savedEbookProgress={session.savedEbookProgress}
+          savedCurrentTime={session.savedCurrentTime}
+          onClose={closeEreader}
+        />
+      )}
+    </EreaderContext.Provider>
+  )
+}
+
+export function useEreader() {
+  const context = useContext(EreaderContext)
+  if (context === undefined) {
+    throw new Error('useEreader must be used within an EreaderProvider')
+  }
+  return context
+}

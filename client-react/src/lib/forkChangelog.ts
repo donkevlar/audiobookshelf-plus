@@ -1,0 +1,103 @@
+import type { ReleaseInfo } from './version'
+
+export const UPSTREAM_BASE = {
+  version: '3.0.0',
+  commit: '6ab988ea',
+  url: 'https://github.com/advplyr/audiobookshelf/commit/6ab988ea'
+}
+
+export const forkReleases: ReleaseInfo[] = [
+  {
+    name: 'v3.0.0+absplus.2',
+    version: '3.0.0+absplus.2',
+    total: 30000,
+    major: 3,
+    minor: 0,
+    patch: 0,
+    preRelease: null,
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-22T20:00:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/releases/tag/v3.0.0+absplus.2',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v3.0.0\` (last merged commit [\`6ab988ea\`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))
+
+### Added & Fixed
+- **Bundled Audiobookshelf Plus React Web Client (\`client-react/\`):** Vendored the full custom React/Next.js web client directly into the repository so Docker & GitHub Actions (GHCR) releases always ship with all Audiobookshelf Plus UI features and custom icons built in.
+- **In-App Fork Changelog:** Fixed \`VersionFooter\` / \`ChangelogModal\` to strip \`+absplus.*\` build metadata when matching upstream releases and display Audiobookshelf Plus release notes alongside upstream releases.`
+  },
+  {
+    name: 'v3.0.0+absplus.1',
+    version: '3.0.0+absplus.1',
+    total: 30000,
+    major: 3,
+    minor: 0,
+    patch: 0,
+    preRelease: null,
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-22T18:00:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/releases/tag/v3.0.0+absplus.1',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v3.0.0\` (last merged commit [\`6ab988ea\`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))
+
+### Added & Ported to v3 React Client
+- **Full v3.0.0 React/Next.js Web Client Port:** Ported all 8 Audiobookshelf Plus UI modules onto the new Next.js/React web client:
+  - **Branding & Per-User Color Themes:** 12 curated presets, custom hex palettes, custom icon uploader, and per-user theme overrides.
+  - **EPUB3 Read-Along (SMIL 3.0):** Foliate-js Read-Along mode with spoken-text highlighting, embedded HTTP 206 audio streaming, click-to-seek, sync offset controls, top-left \`Read-Along\` cover badges, \`Read-Along\` library filter, and EPUB3 link/sync modals.
+  - **Library Home Customizer:** Built-in, collection, all-collections, and dynamic filter shelves with per-user & library-default layouts.
+  - **Multi-Profile Switching, Parental Controls & PINs:** Browser profile switcher with PIN unlock, Kid Profiles, and Parental Controls editor.
+  - **Audible, Personal & Server Ratings:** 5-star interactive ratings, Audible reviews modal, cover rating pills, and library rating sync.
+  - **Smart Collections Builder:** Live preview, Kid-Friendly preset, and auto-sync on scan.
+  - **Rich Discord & Webhook Notifications:** Delivery type selector, public server URL for v3 item links, and card badges.`
+  },
+  {
+    name: 'v2.39.0+absplus.6',
+    version: '2.39.0+absplus.6',
+    total: 23900,
+    major: 2,
+    minor: 39,
+    patch: 0,
+    preRelease: null,
+    isFork: true,
+    upstreamBase: 'v2.39.0 (113bf039)',
+    pubdate: new Date('2026-12-21T05:00:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fixed
+- **Kid & Restricted Profile Content Loading:** Fixed Sequelize v6 literal-array crashes and \`book\` vs \`books\` SQL alias errors across personalized shelves, collapsed-series Library grids, Series, Search, and Podcast endpoints.
+- **Parental Controls & Cache Reliability:** Always enforce explicit-content blocking on Kid Profiles, stop \`ApiCacheManager\` from caching 500 error responses, and refresh Smart Collection membership caches after commit.`
+  },
+  {
+    name: 'v2.39.0+absplus.5',
+    version: '2.39.0+absplus.5',
+    total: 23900,
+    major: 2,
+    minor: 39,
+    patch: 0,
+    preRelease: null,
+    isFork: true,
+    upstreamBase: 'v2.39.0 (113bf039)',
+    pubdate: new Date('2026-12-17T04:25:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Added
+- **Read-Along Cover Badge:** Added a top-left **Read-Along** badge on book covers for items with EPUB3 Read-Along support.`
+  },
+  {
+    name: 'v2.39.0+absplus.4',
+    version: '2.39.0+absplus.4',
+    total: 23900,
+    major: 2,
+    minor: 39,
+    patch: 0,
+    preRelease: null,
+    isFork: true,
+    upstreamBase: 'v2.39.0 (113bf039)',
+    pubdate: new Date('2026-12-16T16:40:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Added
+- **Co-located \`readalong/\` Subfolder Support:** Automatically detects, watches, and links valid EPUB3 Read-Along files inside a \`readalong/\` subfolder of any audiobook directory — even in **Audiobooks Only** libraries.
+
+### Improved
+- **EPUB3 Auto-Matching & OPF Identifiers:** Parses EPUB 3 \`audible:\`, \`asin:\`, and \`urn:isbn:\` identifiers and improves title/author matching without false-matching sequels.`
+  }
+]

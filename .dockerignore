@@ -1,5 +1,5 @@
 .env
-node_modules
+**/node_modules
 npm-debug.log
 .git
 .gitignore
@@ -15,4 +15,7 @@ test/
 /client/dist/
 /dist/
 /deploy/
-/client-react/
+/client-react/.next/
+/client-react/dist/
+/client-react/out/
+/client-react/cypress/

@@ -1,0 +1,62 @@
+import type { TypeSafeTranslations } from '@/types/translations'
+
+type AppBarNavMenuItemType = 'link' | 'logout' | 'switch-profile' | 'changelog'
+
+export interface AppBarNavMenuItemConfig {
+  id: string
+  type: AppBarNavMenuItemType
+  href?: string
+  label: string
+  ariaLabel: string
+  icon: string
+  mobileOnly?: boolean
+  className?: string
+}
+
+export interface BuildAppBarNavMenuItemsParams {
+  username: string
+  t: TypeSafeTranslations
+}
+
+export function buildAppBarNavMenuItems({ username, t }: BuildAppBarNavMenuItemsParams): AppBarNavMenuItemConfig[] {
+  return [
+    {
+      id: 'account',
+      type: 'link',
+      href: '/account',
+      label: username,
+      ariaLabel: t('HeaderAccount'),
+      icon: 'person',
+      className: 'border-border border-b'
+    },
+    {
+      id: 'switch-profile',
+      type: 'switch-profile',
+      label: t('HeaderSwitchProfile'),
+      ariaLabel: t('HeaderSwitchProfile'),
+      icon: 'switch_account'
+    },
+    {
+      id: 'stats',
+      type: 'link',
+      href: '/account/stats',
+      label: t('ButtonStats'),
+      ariaLabel: t('ButtonStats'),
+      icon: 'equalizer'
+    },
+    {
+      id: 'changelog',
+      type: 'changelog',
+      label: t('LabelWhatsNew'),
+      ariaLabel: t('LabelWhatsNew'),
+      icon: 'new_releases'
+    },
+    {
+      id: 'logout',
+      type: 'logout',
+      label: t('ButtonLogout'),
+      ariaLabel: t('ButtonLogout'),
+      icon: 'logout'
+    }
+  ]
+}

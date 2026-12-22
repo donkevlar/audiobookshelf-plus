@@ -1,0 +1,263 @@
+'use client'
+
+import Btn from '@/components/ui/Btn'
+import Dropdown, { DropdownItem } from '@/components/ui/Dropdown'
+import MediaIconPicker from '@/components/ui/MediaIconPicker'
+import TextInput from '@/components/ui/TextInput'
+import ToggleSwitch from '@/components/ui/ToggleSwitch'
+import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
+import { useMemo, useState } from 'react'
+import { LibraryFormData } from './LibraryEditModal'
+import LibraryFolderChooser from './LibraryFolderChooser'
+
+interface LibraryDetailsTabProps {
+  formData: LibraryFormData
+  isEditing: boolean
+  providerItems: DropdownItem[]
+  newFolderPath: string
+  showFolderChooser: boolean
+  onFormDataChange: (updater: (prev: LibraryFormData) => LibraryFormData) => void
+  onMediaTypeChange: (value: string | number) => void
+  onNewFolderPathChange: (value: string) => void
+  onCommitNewFolder: () => void
+  onNewFolderKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void
+  onRemoveFolder: (index: number) => void
+  onFolderSelected: (folderPath: string) => void
+  onShowFolderChooser: () => void
+  onHideFolderChooser: () => void
+}
+
+export default function LibraryDetailsTab({
+  formData,
+  isEditing,
+  providerItems,
+  newFolderPath,
+  showFolderChooser,
+  onFormDataChange,
+  onMediaTypeChange,
+  onNewFolderPathChange,
+  onCommitNewFolder,
+  onNewFolderKeyDown,
+  onRemoveFolder,
+  onFolderSelected,
+  onShowFolderChooser,
+  onHideFolderChooser
+}: LibraryDetailsTabProps) {
+  const t = useTypeSafeTranslations()
+  const [newEpub3FolderPath, setNewEpub3FolderPath] = useState('')
+  const [showEpub3Chooser, setShowEpub3Chooser] = useState(false)
+
+  const epub3Folders = useMemo(() => formData.settings.epub3Folders ?? [], [formData.settings.epub3Folders])
+
+  const commitNewEpub3Folder = () => {
+    const trimmed = newEpub3FolderPath.trim()
+    if (!trimmed) return
+    if (!epub3Folders.some((f) => f.fullPath.trim() === trimmed)) {
+      onFormDataChange((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          epub3Folders: [...(prev.settings.epub3Folders ?? []), { id: `epub3-${Date.now()}`, fullPath: trimmed }]
+        }
+      }))
+    }
+    setNewEpub3FolderPath('')
+  }
+
+  const removeEpub3Folder = (index: number) => {
+    onFormDataChange((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        epub3Folders: (prev.settings.epub3Folders ?? []).filter((_, i) => i !== index)
+      }
+    }))
+  }
+
+  const handleEpub3FolderSelected = (folderPath: string) => {
+    const trimmed = folderPath.trim()
+    if (trimmed && !epub3Folders.some((f) => f.fullPath.trim() === trimmed)) {
+      onFormDataChange((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          epub3Folders: [...(prev.settings.epub3Folders ?? []), { id: `epub3-${Date.now()}`, fullPath: trimmed }]
+        }
+      }))
+    }
+    setShowEpub3Chooser(false)
+  }
+
+  const mediaTypeItems = useMemo<DropdownItem[]>(
+    () => [
+      { text: t('LabelBooks'), value: 'book' },
+      { text: t('LabelPodcasts'), value: 'podcast' }
+    ],
+    [t]
+  )
+
+  return (
+    <>
+      {/* Top Row: Media Type, Library Name, Icon, Metadata Provider */}
+      <div className="flex flex-wrap items-start gap-2">
+        {/* Media Type */}
+        <Dropdown
+          label={t('LabelMediaType')}
+          value={formData.mediaType}
+          items={mediaTypeItems}
+          disabled={isEditing}
+          highlightSelected
+          onChange={onMediaTypeChange}
+          className="w-full shrink-0 sm:w-36"
+        />
+
+        {/* Library Name */}
+        <TextInput
+          label={t('LabelLibraryName')}
+          value={formData.name}
+          placeholder={t('LabelLibraryName')}
+          onChange={(value) => onFormDataChange((prev) => ({ ...prev, name: value }))}
+          className="w-full sm:flex-1"
+          trimWhitespace
+        />
+
+        {/* Icon */}
+        <MediaIconPicker value={formData.icon} label={t('LabelIcon')} onChange={(value) => onFormDataChange((prev) => ({ ...prev, icon: value }))} />
+
+        {/* Metadata Provider */}
+        <Dropdown
+          label={t('LabelMetadataProvider')}
+          value={formData.provider}
+          items={providerItems}
+          highlightSelected
+          onChange={(value) => onFormDataChange((prev) => ({ ...prev, provider: String(value) }))}
+          className="flex-1 sm:w-44 sm:shrink-0"
+        />
+      </div>
+
+      {/* Folders Section */}
+      <div className="mt-6">
+        <h3 className="text-foreground-muted mb-2 text-sm font-semibold">{t('LabelFolders')}</h3>
+
+        <div className="space-y-2">
+          {/* Committed folder paths */}
+          {formData.folders.map((folder, index) => (
+            <div key={index} className="flex items-center gap-2">
+              <span className="material-symbols fill text-xl text-yellow-200">folder</span>
+              <TextInput value={folder.fullPath} readOnly className="flex-1 text-sm" />
+              <div className="w-5">
+                <button
+                  type="button"
+                  className="material-symbols text-foreground-muted hover:text-error cursor-pointer text-xl"
+                  onClick={() => onRemoveFolder(index)}
+                  aria-label={t('ButtonRemove')}
+                >
+                  close
+                </button>
+              </div>
+            </div>
+          ))}
+
+          {/* Always-visible new folder input */}
+          <div className="flex items-center gap-2">
+            <span className="material-symbols fill text-xl text-yellow-200/50">create_new_folder</span>
+            <TextInput
+              value={newFolderPath}
+              placeholder={t('PlaceholderNewFolderPath')}
+              onChange={onNewFolderPathChange}
+              onBlur={onCommitNewFolder}
+              onKeyDown={onNewFolderKeyDown}
+              className="flex-1 text-sm"
+            />
+            {formData.folders.length > 0 && <div className="w-5"></div>}
+          </div>
+        </div>
+
+        {/* Browse for Folder button */}
+        <Btn color="bg-primary" className="mt-3 w-full" onClick={onShowFolderChooser}>
+          {t('ButtonBrowseForFolder')}
+        </Btn>
+      </div>
+
+      {/* EPUB3 Read-Along Folders (book libraries only) */}
+      {formData.mediaType === 'book' && (
+        <div className="border-border mt-6 border-t pt-5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-foreground-muted text-sm font-semibold">{t('LabelEpub3Folders')}</h3>
+              <p className="text-foreground-muted text-xs">{t('MessageEpub3FoldersHelp')}</p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {epub3Folders.map((folder, index) => (
+              <div key={folder.id || index} className="flex items-center gap-2">
+                <span className="material-symbols fill text-xl text-amber-300">auto_stories</span>
+                <TextInput value={folder.fullPath} readOnly className="flex-1 text-sm" />
+                <div className="w-5">
+                  <button
+                    type="button"
+                    className="material-symbols text-foreground-muted hover:text-error cursor-pointer text-xl"
+                    onClick={() => removeEpub3Folder(index)}
+                    aria-label={t('ButtonRemove')}
+                  >
+                    close
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            <div className="flex items-center gap-2">
+              <span className="material-symbols fill text-xl text-amber-300/50">create_new_folder</span>
+              <TextInput
+                value={newEpub3FolderPath}
+                placeholder={t('PlaceholderNewEpub3FolderPath')}
+                onChange={setNewEpub3FolderPath}
+                onBlur={commitNewEpub3Folder}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    commitNewEpub3Folder()
+                  }
+                }}
+                className="flex-1 text-sm"
+              />
+              {epub3Folders.length > 0 && <div className="w-5" />}
+            </div>
+          </div>
+
+          <Btn color="bg-primary" className="mt-3 w-full" onClick={() => setShowEpub3Chooser(true)}>
+            {t('ButtonBrowseForEpub3Folder')}
+          </Btn>
+
+          <div className="mt-3">
+            <ToggleSwitch
+              value={formData.settings.epub3AutoMatchExistingBooks !== false}
+              size="small"
+              label={t('LabelEpub3AutoMatch')}
+              onChange={(val) =>
+                onFormDataChange((prev) => ({
+                  ...prev,
+                  settings: {
+                    ...prev.settings,
+                    epub3AutoMatchExistingBooks: val
+                  }
+                }))
+              }
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Folder Chooser Overlays */}
+      {showFolderChooser && <LibraryFolderChooser paths={formData.folders.map((f) => f.fullPath)} onSelect={onFolderSelected} onBack={onHideFolderChooser} />}
+      {showEpub3Chooser && (
+        <LibraryFolderChooser
+          paths={[...formData.folders.map((f) => f.fullPath), ...epub3Folders.map((f) => f.fullPath)]}
+          onSelect={handleEpub3FolderSelected}
+          onBack={() => setShowEpub3Chooser(false)}
+        />
+      )}
+    </>
+  )
+}

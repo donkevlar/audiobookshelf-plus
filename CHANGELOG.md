@@ -23,6 +23,23 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v3.0.0+absplus.2] — 2026-12-22
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v3.0.0` (last merged upstream commit: [`6ab988ea`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:3.0.0-absplus.2` (`donkevlar/audiobookshelf:3.0.0-absplus.2`)
+
+### Added
+- **Bundled Audiobookshelf Plus React Web Client (`client-react/`, `Dockerfile`, `.github/workflows/docker-publish-plus.yml`):** Vendored the full Audiobookshelf Plus Next.js/React web client (`audiobookshelf-client-react` `v1.0.1` + all 8 Plus feature modules) directly into `client-react/` and updated `Dockerfile` Stage 0 to build and assemble the custom client runtime inside every Docker & GitHub Actions release build:
+  - **Branding & Per-User Color Themes:** Restored all custom Audiobookshelf Plus icons (`icon.svg`, `Logo.png`, `icon64.png`, `icon192.png`, `ios_icon.png`, `favicon.ico`), `/settings/branding` page with 12 presets, custom hex palettes, icon uploader, login/init branding, and per-user theme overrides.
+  - **EPUB3 Read-Along Reader & Tools:** Foliate-js Read-Along mode with SMIL spoken-text highlighting, embedded HTTP 206 Range audio streaming, click-to-seek, sync offset saving, top-left `Read-Along` cover badges, `Read-Along` filter, EPUB3 folder settings, and link/sync modals.
+  - **Library Home Customizer:** Built-in, collection, all-collections, and dynamic filter shelves (book & podcast) with per-user and library-default layouts.
+  - **Multi-Profile Switching, Parental Controls & PINs:** Profile switcher modal (auto-saving initial login), Kid Profiles, Parental Controls editor, and Profile Switch PIN management.
+  - **Audible, Personal & Server Ratings:** Interactive 5-star ratings, Audible reviews modal, cover badges, library rating sync, and settings toggle.
+  - **Smart Collections Builder:** Kid-Friendly preset, rule filters, live preview, and auto-sync on scan.
+  - **Rich Discord & Webhook Notifications + In-App Fork Changelog:** Delivery type selector/badges, public URL setting, and fixed in-app `ChangelogModal` (`VersionFooter`) to display Audiobookshelf Plus release notes alongside upstream releases.
+
+---
+
 ## [v3.0.0+absplus.1] — 2026-12-22
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v3.0.0` (last merged upstream commit: [`6ab988ea`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))

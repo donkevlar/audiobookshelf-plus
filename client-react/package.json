@@ -1,0 +1,88 @@
+{
+  "name": "audiobookshelf-client-react",
+  "version": "1.0.1",
+  "private": true,
+  "packageManager": "pnpm@12.11.2",
+  "scripts": {
+    "sync-pdfjs": "node scripts/sync-pdfjs-vendor.mjs",
+    "sync-unrar": "node scripts/sync-unrar-wasm.mjs",
+    "postinstall": "node scripts/sync-pdfjs-vendor.mjs && node scripts/sync-unrar-wasm.mjs",
+    "find-hardcoded-strings": "node scripts/find-hardcoded-strings.mjs",
+    "check-locales": "prettier --check src/locales && node scripts/check-locale-markup.mjs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p cypress/tsconfig.json",
+    "check": "pnpm lint && pnpm typecheck && pnpm find-hardcoded-strings && pnpm check-locales",
+    "dev": "next dev",
+    "build": "node scripts/sync-pdfjs-vendor.mjs && node scripts/sync-unrar-wasm.mjs && next build",
+    "assemble-runtime": "node scripts/assemble-standalone-runtime.mjs",
+    "release": "node scripts/release.mjs",
+    "start": "next start",
+    "lint": "eslint .",
+    "cy:open": "cypress open",
+    "cy:comp": "cypress open --component --browser chrome",
+    "test": "cypress run --component --browser chrome",
+    "test:spec": "cypress run --component --browser chrome --spec",
+    "cy:brave": "cypress open --component --browser \"C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe:chrome\"",
+    "test:brave": "cypress run --component --browser \"C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe:chrome\"",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write ."
+  },
+  "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
+    "@floating-ui/react-dom": "^2.1.6",
+    "clsx": "^2.1.1",
+    "cronstrue": "^3.3.0",
+    "date-fns": "^4.1.0",
+    "foliate-js": "github:audiobookshelf/foliate-js#abs-1.0.1",
+    "hls.js": "^1.6.15",
+    "marked": "^18.0.5",
+    "next": "^16.4.5",
+    "next-intl": "^4.12.0",
+    "node-unrar-js": "^2.0.2",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6",
+    "sanitize-html": "^2.18.1",
+    "slate": "^0.118.1",
+    "slate-history": "^0.113.1",
+    "slate-react": "^0.117.4",
+    "socket.io-client": "^4.8.4",
+    "tailwind-merge": "^3.3.1",
+    "undici": "^8.14.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.3",
+    "@types/node": "^24",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.4",
+    "@types/sanitize-html": "^2.16.1",
+    "cypress": "^16.5.0",
+    "cypress-plugin-tab": "^1.0.5",
+    "cypress-real-events": "^1.15.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.4.5",
+    "eslint-config-prettier": "^10.1.8",
+    "prettier": "^3.9.4",
+    "prettier-plugin-sort-json": "^4.1.1",
+    "prettier-plugin-tailwindcss": "^0.6.14",
+    "semver": "^7.8.6",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^5"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": ">=24.0.0",
+      "onFail": "error"
+    },
+    "packageManager": {
+      "name": "pnpm",
+      "version": ">=12.0.0 <13.0.0",
+      "onFail": "error"
+    }
+  },
+  "engines": {
+    "node": ">=24.0.0",
+    "pnpm": "^12.0.0"
+  }
+}
