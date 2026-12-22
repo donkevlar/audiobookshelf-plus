@@ -192,7 +192,11 @@ describe('parentalControls', () => {
 
     const prevSequelize = Database.sequelize
     const prevServerSettings = global.ServerSettings
+    const prevSupportsUnaccent = Database.supportsUnaccent
+    const prevSupportsUnicodeFoldings = Database.supportsUnicodeFoldings
     global.ServerSettings = { sortingPrefixes: ['the', 'a'], sortingIgnorePrefix: false }
+    Database.supportsUnaccent = false
+    Database.supportsUnicodeFoldings = false
     Database.sequelize = new Sequelize({ dialect: 'sqlite', storage: ':memory:', logging: false })
     Database.sequelize.uppercaseFirst = (str) => (str ? `${str[0].toUpperCase()}${str.substr(1)}` : '')
     await Database.buildModels()
@@ -310,6 +314,8 @@ describe('parentalControls', () => {
     } finally {
       await Database.sequelize.close()
       Database.sequelize = prevSequelize
+      Database.supportsUnaccent = prevSupportsUnaccent
+      Database.supportsUnicodeFoldings = prevSupportsUnicodeFoldings
       global.ServerSettings = prevServerSettings
     }
   })
