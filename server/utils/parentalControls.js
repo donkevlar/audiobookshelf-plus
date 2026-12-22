@@ -144,7 +144,7 @@ function hasAnyContentRestrictions(user) {
   }
   const pc = getUserParentalControls(user)
   if (!pc.enabled) return false
-  return Boolean(pc.allowedCollectionIds.length || pc.allowedGenres.length || pc.blockedGenres.length || pc.blockedTags.length || pc.blockedItemIds.length)
+  return Boolean(pc.isKidProfile || pc.allowedCollectionIds.length || pc.allowedGenres.length || pc.blockedGenres.length || pc.blockedTags.length || pc.blockedItemIds.length)
 }
 
 /**
@@ -175,9 +175,9 @@ function canUserAccessMedia(user, media, libraryItemId = null, options = {}) {
     return false
   }
 
-  // 3. Explicit content flag
+  // 3. Explicit content flag (blocked if user cannot access explicit content or is a kid profile)
   const isExplicit = Boolean(media.explicit || media.metadata?.explicit)
-  if (isExplicit && !user.canAccessExplicitContent) {
+  if (isExplicit && (!user.canAccessExplicitContent || (pc.enabled && pc.isKidProfile))) {
     return false
   }
 
@@ -248,8 +248,8 @@ function buildMediaRestrictionSql(user, options = {}) {
   const pc = getUserParentalControls(user)
   const conditions = []
 
-  // Explicit content
-  if (!user.canAccessExplicitContent) {
+  // Explicit content (blocked if user cannot access explicit content or is a kid profile)
+  if (!user.canAccessExplicitContent || (pc.enabled && pc.isKidProfile)) {
     conditions.push(`COALESCE(${col('explicit')}, 0) = 0`)
   }
 

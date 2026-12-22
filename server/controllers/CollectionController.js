@@ -7,6 +7,7 @@ const htmlSanitizer = require('../utils/htmlSanitizer')
 
 const RssFeedManager = require('../managers/RssFeedManager')
 const { normalizeSmartCollectionConfig, evaluateSmartCollection, syncCollectionBooks } = require('../utils/smartCollections')
+const { refreshCollectionBookCache } = require('../utils/parentalControls')
 
 /**
  * @typedef RequestUserObject
@@ -96,6 +97,8 @@ class CollectionController {
       Logger.error('[CollectionController] create:', error)
       return res.status(500).send('Failed to create collection')
     }
+
+    await refreshCollectionBookCache(Database.sequelize)
 
     const jsonExpanded = await newCollection.getOldJsonExpanded(req.user)
     if (jsonExpanded) SocketAuthority.clientEmitter(req.user.id, 'collection_added', jsonExpanded)

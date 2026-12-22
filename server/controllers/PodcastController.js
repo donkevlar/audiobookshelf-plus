@@ -31,7 +31,7 @@ const CoverManager = require('../managers/CoverManager')
 
 const SUPPORTED_EPISODE_STRING_KEYS = ['title', 'subtitle', 'description', 'pubDate', 'episode', 'season', 'episodeType']
 const PODCAST_LIBRARY_ITEM_ATTRIBUTES = ['id', 'libraryId', 'mediaId', 'mediaType', 'path']
-const PODCAST_ACCESS_ATTRIBUTES = ['id', 'explicit', 'tags']
+const PODCAST_ACCESS_ATTRIBUTES = ['id', 'explicit', 'tags', 'genres']
 
 /**
  * Validate a non-empty array of `{ libraryItemId, episodeId }` entries (rejecting duplicates).

@@ -23,6 +23,18 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v2.39.0+absplus.6] — 2026-12-20
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v2.39.0` (last merged upstream commit: [`113bf039`](https://github.com/advplyr/audiobookshelf/commit/113bf039))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:latest` / `ghcr.io/donkevlar/audiobookshelf-plus:2.39.0-absplus.6` (`donkevlar/audiobookshelf:2.39.0-absplus.6`)
+
+### Fixed
+- **Restricted / Kid Profile Shelf, Series & Search Crashes (`libraryItemsBookFilters.js`, `libraryItemsPodcastFilters.js`, `libraryFilters.js`):** Wrapped `Sequelize.literal` user-restriction clauses in `{ [Op.and]: [...] }` so Sequelize v6 no longer throws `"Support for literal replacements in the where object has been removed"` across 11 endpoints (`Continue Series`, `Recent Series`, `Discover`, `Newest Authors`, `GET /series`, `GET /search`, and podcast libraries) for non-admin/restricted/kid users.
+- **Collapsed Series & Newest Authors SQL Alias Crash (`libraryItemsBookFilters.js`, `libraryFilters.js`):** Passed plural `mediaAlias: 'books'` into `belongsToMany(Book)` joins (`getCollapseSeriesBooksToExclude` and `getNewestAuthors`) to eliminate `SQLITE_ERROR: no such column: book.explicit` (which caused empty Library views when `collapseSeries` was enabled), and enforced user restrictions on `progress` and `missing.authors` collapsed-series filters, `Continue Series` CTEs, and `Discover` series sampling.
+- **Parental Controls Enforcement & Caching (`parentalControls.js`, `ApiCacheManager.js`, `smartCollections.js`, `CollectionController.js`, `LibraryController.js`, `User.js`, `PodcastController.js`):** Always block explicit content on Kid Profiles, never cache non-2xx responses in `ApiCacheManager`, refresh `collectionBookMembership` after transaction commit on collection creation and Smart Collection syncs, include `genres` in progress-update and podcast batch access checks, and apply media restrictions to `GET /api/libraries/:id/narrators` and podcast tag/genre search.
+
+---
+
 ## [v2.39.0+absplus.5] — 2026-12-16
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v2.39.0` (last merged upstream commit: [`113bf039`](https://github.com/advplyr/audiobookshelf/commit/113bf039))

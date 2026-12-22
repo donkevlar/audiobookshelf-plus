@@ -776,7 +776,7 @@ class User extends Model {
           },
           {
             model: this.sequelize.models.podcast,
-            attributes: ['id', 'title', 'explicit', 'tags'],
+            attributes: ['id', 'title', 'explicit', 'tags', 'genres'],
             include: {
               model: this.sequelize.models.libraryItem,
               attributes: ['id', 'libraryId', 'mediaType']
@@ -822,7 +822,7 @@ class User extends Model {
         attributes: ['id', 'libraryId', 'mediaId', 'mediaType'],
         include: {
           model: this.sequelize.models.book,
-          attributes: ['id', 'title', 'explicit', 'tags'],
+          attributes: ['id', 'title', 'explicit', 'tags', 'genres'],
           required: false,
           include: {
             model: this.sequelize.models.mediaProgress,

@@ -325,21 +325,31 @@ module.exports = {
   async getNewestAuthors(library, user, limit) {
     if (library.mediaType !== 'book') return { authors: [], count: 0 }
 
-    const { bookWhere, replacements } = libraryItemsBookFilters.getUserPermissionBookWhereQuery(user)
+    const { bookWhere, replacements: outerReplacements } = libraryItemsBookFilters.getUserPermissionBookWhereQuery(user, { mediaAlias: 'books' })
+    const innerRestriction = buildMediaRestrictionSql(user, { mediaAlias: 'b', mediaType: 'book' })
+    const innerRestrictionClause = innerRestriction.sql ? ` AND ${innerRestriction.sql}` : ''
 
-    const { rows: authors, count } = await Database.authorModel.findAndCountAll({
-      where: {
+    const authorWhere = [
+      {
         libraryId: library.id,
         createdAt: {
           [Sequelize.Op.gte]: new Date(new Date() - 60 * 24 * 60 * 60 * 1000) // 60 days ago
         }
       },
-      replacements,
+      Sequelize.literal(`EXISTS (SELECT 1 FROM bookAuthors ba INNER JOIN books b ON b.id = ba.bookId WHERE ba.authorId = author.id${innerRestrictionClause})`)
+    ]
+
+    const { rows: authors, count } = await Database.authorModel.findAndCountAll({
+      where: authorWhere,
+      replacements: {
+        ...outerReplacements,
+        ...innerRestriction.replacements
+      },
       include: {
         model: Database.bookModel,
         attributes: ['id', 'tags', 'explicit'],
-        where: bookWhere,
-        required: true, // Must belong to a book
+        where: bookWhere.length ? bookWhere : undefined,
+        required: false,
         through: {
           attributes: []
         }

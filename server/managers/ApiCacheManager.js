@@ -126,7 +126,9 @@ class ApiCacheManager {
       const requestCacheVersion = this.getCacheVersion(key.url)
       res.originalSend = res.send
       res.send = (body) => {
-        if (this.getCacheVersion(key.url) !== requestCacheVersion) {
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          Logger.debug(`[ApiCacheManager] Skipping cache set for non-2xx response (${res.statusCode}): ${stringifiedKey}`)
+        } else if (this.getCacheVersion(key.url) !== requestCacheVersion) {
           Logger.debug(`[ApiCacheManager] Skipping cache set for invalidated in-flight request: ${stringifiedKey}`)
         } else {
           Logger.debug(`[ApiCacheManager] Cache miss: ${stringifiedKey}`)

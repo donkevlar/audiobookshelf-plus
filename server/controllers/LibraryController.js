@@ -1395,6 +1395,9 @@ class LibraryController {
    * @param {Response} res
    */
   async getNarrators(req, res) {
+    const bookRestriction = buildMediaRestrictionSql(req.user, { mediaAlias: 'b', mediaType: 'book', libraryItemIdExpr: 'li.id' })
+    const restrictionClause = bookRestriction.sql ? ` AND ${bookRestriction.sql}` : ''
+
     // Aggregate narrators directly in SQL via json_each instead of instantiating every Book model in JS
     const [rows] = await Database.sequelize.query(
       `SELECT json_each.value AS name, COUNT(*) AS numBooks
@@ -1404,11 +1407,12 @@ class LibraryController {
        WHERE li.libraryId = :libraryId
          AND li.mediaType = 'book'
          AND json_valid(b.narrators)
-         AND json_each.type = 'text'
+         AND json_each.type = 'text'${restrictionClause}
        GROUP BY json_each.value`,
       {
         replacements: {
-          libraryId: req.library.id
+          libraryId: req.library.id,
+          ...bookRestriction.replacements
         },
         raw: true
       }

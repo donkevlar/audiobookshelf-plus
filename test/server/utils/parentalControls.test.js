@@ -182,4 +182,135 @@ describe('parentalControls', () => {
 
     setCollectionBookMembershipCache(new Map())
   })
+
+  it('executes restricted/kid profile SQLite queries across personalized shelves, collapsed series, newest authors, and search without Sequelize literal or alias errors', async () => {
+    const { Sequelize } = require('sequelize')
+    const Database = require('../../../server/Database')
+    const libraryItemsBookFilters = require('../../../server/utils/queries/libraryItemsBookFilters')
+    const libraryFilters = require('../../../server/utils/queries/libraryFilters')
+    const seriesFilters = require('../../../server/utils/queries/seriesFilters')
+
+    const prevSequelize = Database.sequelize
+    const prevServerSettings = global.ServerSettings
+    global.ServerSettings = { sortingPrefixes: ['the', 'a'], sortingIgnorePrefix: false }
+    Database.sequelize = new Sequelize({ dialect: 'sqlite', storage: ':memory:', logging: false })
+    Database.sequelize.uppercaseFirst = (str) => (str ? `${str[0].toUpperCase()}${str.substr(1)}` : '')
+    await Database.buildModels()
+
+    try {
+      const library = await Database.libraryModel.create({
+        name: 'Audio Books',
+        mediaType: 'book',
+        settings: Database.libraryModel.getDefaultLibrarySettingsForMediaType('book')
+      })
+      const folder = await Database.libraryFolderModel.create({ path: '/audiobooks', libraryId: library.id })
+
+      const kidUser = await Database.userModel.create({
+        username: 'kid_test',
+        type: 'user',
+        isActive: true,
+        permissions: {
+          accessAllLibraries: true,
+          accessAllTags: true,
+          accessExplicitContent: false
+        },
+        extraData: {
+          parentalControls: {
+            enabled: true,
+            isKidProfile: true,
+            allowedCollectionIds: [],
+            allowedGenres: [],
+            blockedGenres: [],
+            blockedTags: [],
+            allowedItemIds: [],
+            blockedItemIds: [],
+            requirePinToSwitchOut: false
+          }
+        }
+      })
+
+      const author = await Database.authorModel.create({ name: 'Test Author', lastFirst: 'Author, Test', libraryId: library.id })
+      const kidSeries = await Database.seriesModel.create({ name: 'Kid Series', nameIgnorePrefix: 'Kid Series', libraryId: library.id })
+      const explicitSeries = await Database.seriesModel.create({ name: 'Adult Series', nameIgnorePrefix: 'Adult Series', libraryId: library.id })
+
+      const createBookItem = async ({ title, explicit, series, seq }) => {
+        const book = await Database.bookModel.create({
+          title,
+          titleIgnorePrefix: title,
+          explicit,
+          duration: 3600,
+          genres: ['Fantasy'],
+          tags: [],
+          narrators: [],
+          audioFiles: [],
+          chapters: []
+        })
+        await Database.bookAuthorModel.create({ bookId: book.id, authorId: author.id })
+        if (series) {
+          await Database.bookSeriesModel.create({ bookId: book.id, seriesId: series.id, sequence: seq })
+        }
+        return Database.libraryItemModel.create({
+          ino: `ino-${title}`,
+          path: `/audiobooks/${title}`,
+          relPath: title,
+          isFile: false,
+          mediaId: book.id,
+          mediaType: 'book',
+          libraryId: library.id,
+          libraryFolderId: folder.id,
+          title,
+          titleIgnorePrefix: title,
+          libraryFiles: [],
+          extraData: {}
+        })
+      }
+
+      await createBookItem({ title: 'Safe Book 1', explicit: false, series: kidSeries, seq: '1' })
+      await createBookItem({ title: 'Safe Book 2', explicit: false, series: kidSeries, seq: '2' })
+      await createBookItem({ title: 'Explicit Book', explicit: true, series: explicitSeries, seq: '1' })
+
+      // 1. Collapsed series Library query (previously crashed with SQLITE_ERROR: no such column: book.explicit)
+      const collapsed = await libraryItemsBookFilters.getFilteredLibraryItems(library.id, kidUser, null, null, null, null, true, [], 50, 0)
+      assert.strictEqual(collapsed.count, 1)
+      assert.strictEqual(collapsed.libraryItems[0].media.title, 'Safe Book 1')
+
+      // 2. Recent series shelf (previously crashed with Sequelize literal replacements error)
+      const recentSeries = await libraryFilters.getSeriesMostRecentlyAdded(library, kidUser, [], 10)
+      assert.strictEqual(recentSeries.series.length, 1)
+      assert.strictEqual(recentSeries.series[0].name, 'Kid Series')
+
+      // 3. Newest authors shelf (previously crashed with both literal error and book vs books alias error)
+      const newestAuthors = await libraryFilters.getNewestAuthors(library, kidUser, 10)
+      assert.strictEqual(newestAuthors.authors.length, 1)
+      assert.strictEqual(newestAuthors.authors[0].name, 'Test Author')
+
+      // 4. Discover shelf (previously crashed with literal error)
+      const discover = await libraryItemsBookFilters.getDiscoverLibraryItems(library.id, kidUser, [], 10)
+      assert.ok(discover.libraryItems.length >= 1)
+      assert.ok(discover.libraryItems.every((li) => !li.media.explicit))
+
+      // 5. Filtered series tab (previously crashed with literal error)
+      const allSeries = await seriesFilters.getFilteredSeries(library, kidUser, null, null, null, [], 20, 0)
+      assert.strictEqual(allSeries.series.length, 1)
+      assert.strictEqual(allSeries.series[0].name, 'Kid Series')
+
+      // 6. Search (previously crashed with literal error on series lookup)
+      const searchRes = await libraryItemsBookFilters.search(kidUser, library, 'Book', 10, 0)
+      assert.ok(searchRes.book.length >= 2)
+      assert.ok(searchRes.book.every((b) => !b.libraryItem.media.metadata.explicit))
+
+      // 7. Full getPersonalizedShelves for kid user must return multiple shelves and ZERO explicit books
+      const shelves = await Database.libraryItemModel.getPersonalizedShelves(library, kidUser, [], 10)
+      assert.ok(shelves.length >= 2)
+      for (const shelf of shelves) {
+        if (shelf.type === 'book') {
+          assert.ok(shelf.entities.every((e) => !e.media?.metadata?.explicit))
+        }
+      }
+    } finally {
+      await Database.sequelize.close()
+      Database.sequelize = prevSequelize
+      global.ServerSettings = prevServerSettings
+    }
+  })
 })

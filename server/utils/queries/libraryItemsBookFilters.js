@@ -11,17 +11,22 @@ const countCache = new Map()
 
 module.exports = {
   /**
-   * User permissions to restrict books for explicit content & tags
+   * User permissions to restrict books for explicit content, tags, and parental controls.
+   * Wraps Sequelize.literal inside an Op.and plain object so Sequelize v6 never treats a
+   * bare `[Literal]` array as a removed raw-replacement clause.
+   *
    * @param {import('../../models/User')} user
-   * @returns {{ bookWhere:Sequelize.WhereOptions, replacements:object }}
+   * @param {{ mediaAlias?: string }} [options]
+   * @returns {{ bookWhere:Sequelize.WhereOptions[], replacements:object }}
    */
-  getUserPermissionBookWhereQuery(user) {
+  getUserPermissionBookWhereQuery(user, options = {}) {
     const bookWhere = []
     if (!user) return { bookWhere, replacements: {} }
 
-    const { sql, replacements } = buildMediaRestrictionSql(user, { mediaAlias: 'book', mediaType: 'book' })
+    const mediaAlias = options.mediaAlias || 'book'
+    const { sql, replacements } = buildMediaRestrictionSql(user, { mediaAlias, mediaType: 'book' })
     if (sql) {
-      bookWhere.push(Sequelize.literal(sql))
+      bookWhere.push({ [Sequelize.Op.and]: [Sequelize.literal(sql)] })
     }
     return {
       bookWhere,
@@ -405,7 +410,7 @@ module.exports = {
           booksToIncludeSet.add(book.id)
           bookSeriesToInclude.push({
             id: book.bookSeries.id,
-            numBooks: s.dataValues.numBooks,
+            numBooks: bookFindOptions?.where ? s.books.length : s.dataValues.numBooks,
             libraryItemIds: s.books?.map((b) => b.libraryItem.id) || []
           })
           booksToExcludeSet.delete(book.id)
@@ -691,20 +696,27 @@ module.exports = {
       if (!filterGroup && !userPermissionBookWhere.bookWhere.length) {
         collapseResult = await this.getCollapseSeriesBooksToExcludeFast(libraryId)
       } else {
+        // Series.belongsToMany(Book) aliases the joined books table as `books` (plural), not `book`
+        const collapseUserPerm = this.getUserPermissionBookWhereQuery(user, { mediaAlias: 'books' })
+        const collapseReplacements = { ...replacements, ...collapseUserPerm.replacements }
+
         let seriesBookWhere = null
         let seriesWhere = null
         if (filterGroup === 'progress') {
           seriesWhere = this.getCollapseSeriesMediaProgressFilter(filterValue)
+          seriesBookWhere = collapseUserPerm.bookWhere.length ? collapseUserPerm.bookWhere : null
         } else if (filterGroup === 'missing' && filterValue === 'authors') {
           seriesWhere = {
             ['$books.authors.id$']: null
           }
+          seriesBookWhere = collapseUserPerm.bookWhere.length ? collapseUserPerm.bookWhere : null
         } else if (filterGroup === 'read-along') {
           seriesBookWhere = {
-            [Sequelize.Op.and]: [Sequelize.literal(this.buildReadAlongWhereSql('`books->libraryItem`', '`books`')), ...userPermissionBookWhere.bookWhere]
+            [Sequelize.Op.and]: [Sequelize.literal(this.buildReadAlongWhereSql('`books->libraryItem`', '`books`')), ...collapseUserPerm.bookWhere]
           }
         } else {
-          seriesBookWhere = bookWhere
+          const baseMediaWhere = Array.isArray(mediaWhere) ? [...mediaWhere] : [mediaWhere]
+          seriesBookWhere = [...baseMediaWhere, ...collapseUserPerm.bookWhere]
         }
 
         const collapseLibraryItemIncludes = filterGroup === 'feed-open' ? [{ model: Database.feedModel, required: true, attributes: [] }] : []
@@ -726,7 +738,7 @@ module.exports = {
           where: seriesBookWhere,
           include: collapseBookIncludes
         }
-        collapseResult = await this.getCollapseSeriesBooksToExclude(bookFindOptions, seriesWhere, replacements)
+        collapseResult = await this.getCollapseSeriesBooksToExclude(bookFindOptions, seriesWhere, collapseReplacements)
       }
 
       const { booksToExclude, bookSeriesToInclude } = collapseResult
@@ -979,9 +991,13 @@ module.exports = {
     const hiddenSeriesIds = user.extraData?.seriesHideFromContinueListening || []
     const onlyLater = !!library.settings.onlyShowLaterBooksInContinueSeries
 
+    const cteBookRestriction = buildMediaRestrictionSql(user, { mediaAlias: 'b', mediaType: 'book' })
+    const cteBookRestrictionClause = cteBookRestriction.sql ? ` AND ${cteBookRestriction.sql}` : ''
+
     const cteReplacements = {
       libraryId,
-      userId: user.id
+      userId: user.id,
+      ...cteBookRestriction.replacements
     }
     let hiddenClause = ''
     if (hiddenSeriesIds.length) {
@@ -993,10 +1009,11 @@ module.exports = {
       ? `WHERE EXISTS (
            SELECT 1
            FROM bookSeries bs2
+           INNER JOIN books b ON b.id = bs2.bookId
            LEFT OUTER JOIN mediaProgresses mp2 ON mp2.mediaItemId = bs2.bookId AND mp2.userId = :userId
            WHERE bs2.seriesId = sp.seriesId
              AND (mp2.isFinished = 0 OR mp2.isFinished IS NULL)
-             AND CAST(bs2.sequence AS FLOAT) > sp.max_seq
+             AND CAST(bs2.sequence AS FLOAT) > sp.max_seq${cteBookRestrictionClause}
          )`
       : ''
 
@@ -1012,8 +1029,9 @@ module.exports = {
            MAX(CASE WHEN mp.isFinished = 1 THEN CAST(bs.sequence AS FLOAT) END) AS max_seq
          FROM series s
          INNER JOIN bookSeries bs ON bs.seriesId = s.id
+         INNER JOIN books b ON b.id = bs.bookId
          LEFT OUTER JOIN mediaProgresses mp ON mp.mediaItemId = bs.bookId AND mp.userId = :userId
-         WHERE s.libraryId = :libraryId${hiddenClause}
+         WHERE s.libraryId = :libraryId${hiddenClause}${cteBookRestrictionClause}
          GROUP BY s.id
          HAVING finished_cnt >= 1 AND in_progress_cnt = 0 AND unfinished_cnt >= 1
        )
@@ -1237,18 +1255,27 @@ module.exports = {
    */
   async getDiscoverLibraryItems(libraryId, user, include, limit) {
     const userPermissionBookWhere = this.getUserPermissionBookWhereQuery(user)
+    const discoverSeriesRestriction = buildMediaRestrictionSql(user, { mediaAlias: 'b2', mediaType: 'book' })
+
+    const discoverSeriesWhere = [
+      {
+        libraryId
+      },
+      Sequelize.literal(`NOT EXISTS (SELECT 1 FROM bookSeries bs INNER JOIN mediaProgresses mp ON mp.mediaItemId = bs.bookId WHERE bs.seriesId = series.id AND mp.userId = :userId AND (mp.isFinished = 1 OR mp.currentTime > 0))`)
+    ]
+    if (discoverSeriesRestriction.sql) {
+      discoverSeriesWhere.push(
+        Sequelize.literal(`EXISTS (SELECT 1 FROM bookSeries bs2 INNER JOIN books b2 ON b2.id = bs2.bookId WHERE bs2.seriesId = series.id AND ${discoverSeriesRestriction.sql})`)
+      )
+    }
 
     // Step 1: Get the first book of up to `limit` random series that haven't been started yet
     const seriesNotStarted = await Database.seriesModel.findAll({
-      where: [
-        {
-          libraryId
-        },
-        Sequelize.literal(`NOT EXISTS (SELECT 1 FROM bookSeries bs INNER JOIN mediaProgresses mp ON mp.mediaItemId = bs.bookId WHERE bs.seriesId = series.id AND mp.userId = :userId AND (mp.isFinished = 1 OR mp.currentTime > 0))`)
-      ],
+      where: discoverSeriesWhere,
       replacements: {
         userId: user.id,
-        ...userPermissionBookWhere.replacements
+        ...userPermissionBookWhere.replacements,
+        ...discoverSeriesRestriction.replacements
       },
       attributes: ['id'],
       include: {

@@ -1,6 +1,7 @@
 const axios = require('axios')
 const { LRUCache } = require('lru-cache')
 const Logger = require('../Logger')
+const { refreshCollectionBookCache } = require('./parentalControls')
 
 const KID_POSITIVE_PATTERNS = [
   "children's",
@@ -628,6 +629,11 @@ async function syncCollectionBooks(Database, collection, targetBookIds, syncMode
   } catch (err) {
     await transaction.rollback()
     throw err
+  }
+
+  // Refresh in-memory collection membership cache AFTER commit so parentalControls allowedCollectionIds stays in sync
+  if (toAdd.length || toRemove.length) {
+    await refreshCollectionBookCache(Database.sequelize)
   }
 
   if (toAdd.length || toRemove.length || reordered > 0) {

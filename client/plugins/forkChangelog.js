@@ -6,6 +6,20 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases = [
   {
+    name: 'v2.39.0+absplus.6',
+    version: '2.39.0+absplus.6',
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-21T05:00:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/blob/master/CHANGELOG.md',
+    changelog: `### Fork Info
+- **Upstream Base:** \`advplyr/audiobookshelf\` \`v2.39.0\` (last merged commit [\`113bf039\`](https://github.com/advplyr/audiobookshelf/commit/113bf039))
+
+### Fixed
+- **Kid & Restricted Profile Content Loading:** Fixed Sequelize v6 literal-array crashes and \`book\` vs \`books\` SQL alias errors that broke personalized shelves (\`Continue Series\`, \`Recent Series\`, \`Discover\`, \`Newest Authors\`), collapsed-series Library grids, Series, Search, and Podcast endpoints for restricted/kid profiles.
+- **Parental Controls & Cache Reliability:** Always enforce explicit-content blocking on Kid Profiles, stop \`ApiCacheManager\` from caching 500 error responses, refresh Smart Collection membership caches after commit, and include \`genres\` in progress/podcast access checks.`
+  },
+  {
     name: 'v2.39.0+absplus.5',
     version: '2.39.0+absplus.5',
     isFork: true,

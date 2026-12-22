@@ -9,17 +9,22 @@ const countCache = new Map()
 
 module.exports = {
   /**
-   * User permissions to restrict podcasts for explicit content & tags
+   * User permissions to restrict podcasts for explicit content, tags, and parental controls.
+   * Wraps Sequelize.literal inside an Op.and plain object so Sequelize v6 never treats a
+   * bare `[Literal]` array as a removed raw-replacement clause.
+   *
    * @param {import('../../models/User')} user
-   * @returns {{ podcastWhere:Sequelize.WhereOptions, replacements:object }}
+   * @param {{ mediaAlias?: string }} [options]
+   * @returns {{ podcastWhere:Sequelize.WhereOptions[], replacements:object }}
    */
-  getUserPermissionPodcastWhereQuery(user) {
+  getUserPermissionPodcastWhereQuery(user, options = {}) {
     const podcastWhere = []
     if (!user) return { podcastWhere, replacements: {} }
 
-    const { sql, replacements } = buildMediaRestrictionSql(user, { mediaAlias: 'podcast', mediaType: 'podcast' })
+    const mediaAlias = options.mediaAlias || 'podcast'
+    const { sql, replacements } = buildMediaRestrictionSql(user, { mediaAlias, mediaType: 'podcast' })
     if (sql) {
-      podcastWhere.push(Sequelize.literal(sql))
+      podcastWhere.push({ [Sequelize.Op.and]: [Sequelize.literal(sql)] })
     }
 
     return {
@@ -319,7 +324,7 @@ module.exports = {
 
     const findAndCountAll = process.env.QUERY_PROFILING ? profile(this.findAndCountAll) : this.findAndCountAll
 
-    const { rows: podcastEpisodes, count } = await findAndCountAll(findOptions, Database.podcastEpisodeModel, limit, offset, !filterGroup)
+    const { rows: podcastEpisodes, count } = await findAndCountAll(findOptions, Database.podcastEpisodeModel, limit, offset, !filterGroup && !userPermissionPodcastWhere.podcastWhere.length)
 
     const libraryItems = podcastEpisodes.map((ep) => {
       const libraryItem = ep.podcast.libraryItem
@@ -440,14 +445,17 @@ module.exports = {
     }
 
     const matchJsonValue = textSearchQuery.matchExpression('json_each.value')
+    const podcastRestriction = buildMediaRestrictionSql(user, { mediaAlias: 'p', mediaType: 'podcast', libraryItemIdExpr: 'li.id' })
+    const podcastRestrictionClause = podcastRestriction.sql ? ` AND ${podcastRestriction.sql}` : ''
 
     // Search tags
     const tagMatches = []
-    const [tagResults] = await Database.sequelize.query(`SELECT value, count(*) AS numItems FROM podcasts p, libraryItems li, json_each(p.tags) WHERE json_valid(p.tags) AND ${matchJsonValue} AND p.id = li.mediaId AND li.libraryId = :libraryId GROUP BY value ORDER BY numItems DESC LIMIT :limit OFFSET :offset;`, {
+    const [tagResults] = await Database.sequelize.query(`SELECT value, count(*) AS numItems FROM podcasts p, libraryItems li, json_each(p.tags) WHERE json_valid(p.tags) AND ${matchJsonValue} AND p.id = li.mediaId AND li.libraryId = :libraryId${podcastRestrictionClause} GROUP BY value ORDER BY numItems DESC LIMIT :limit OFFSET :offset;`, {
       replacements: {
         libraryId: library.id,
         limit,
-        offset
+        offset,
+        ...podcastRestriction.replacements
       },
       raw: true
     })
@@ -460,11 +468,12 @@ module.exports = {
 
     // Search genres
     const genreMatches = []
-    const [genreResults] = await Database.sequelize.query(`SELECT value, count(*) AS numItems FROM podcasts p, libraryItems li, json_each(p.genres) WHERE json_valid(p.genres) AND ${matchJsonValue} AND p.id = li.mediaId AND li.libraryId = :libraryId GROUP BY value ORDER BY numItems DESC LIMIT :limit OFFSET :offset;`, {
+    const [genreResults] = await Database.sequelize.query(`SELECT value, count(*) AS numItems FROM podcasts p, libraryItems li, json_each(p.genres) WHERE json_valid(p.genres) AND ${matchJsonValue} AND p.id = li.mediaId AND li.libraryId = :libraryId${podcastRestrictionClause} GROUP BY value ORDER BY numItems DESC LIMIT :limit OFFSET :offset;`, {
       replacements: {
         libraryId: library.id,
         limit,
-        offset
+        offset,
+        ...podcastRestriction.replacements
       },
       raw: true
     })
