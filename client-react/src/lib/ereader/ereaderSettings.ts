@@ -4,6 +4,7 @@ import { usesPageBasedProgress } from '@/lib/ereader/ereaderEbook'
 export type EreaderTheme = 'dark' | 'light' | 'sepia'
 export type EreaderFont = 'serif' | 'sans-serif'
 export type EreaderSpread = 'none' | 'auto'
+export type ReadAlongHighlightColor = 'yellow' | 'blue' | 'green' | 'orange' | 'underline'
 
 export interface EreaderSettings {
   theme: EreaderTheme
@@ -12,6 +13,10 @@ export interface EreaderSettings {
   lineSpacing: number
   textStroke: number
   spread: EreaderSpread
+  readAlongHighlight: boolean
+  readAlongHighlightColor: ReadAlongHighlightColor
+  readAlongChapterTrack: boolean
+  readAlongSpeedPresets: string
 }
 
 export const DEFAULT_EREADER_SETTINGS: EreaderSettings = {
@@ -20,7 +25,42 @@ export const DEFAULT_EREADER_SETTINGS: EreaderSettings = {
   fontScale: 100,
   lineSpacing: 115,
   textStroke: 0,
-  spread: 'auto'
+  spread: 'auto',
+  readAlongHighlight: true,
+  readAlongHighlightColor: 'yellow',
+  readAlongChapterTrack: true,
+  readAlongSpeedPresets: '0.75, 1, 1.1, 1.25, 1.5, 1.75, 2'
+}
+
+export function buildReadAlongHighlightCss(settings: EreaderSettings): string {
+  const isDark = settings.theme === 'dark'
+  const color = settings.readAlongHighlightColor || 'yellow'
+
+  if (color === 'underline') {
+    const lineColor = isDark ? '#facc15' : '#ca8a04'
+    return `[data-abs-epub3-active="true"], [data-abs-epub3-active="true"] * { text-decoration: underline solid ${lineColor} 2px !important; text-underline-offset: 3px !important; background-color: transparent !important; }`
+  }
+
+  const palette: Record<Exclude<ReadAlongHighlightColor, 'underline'>, string> = {
+    yellow: isDark ? 'rgba(250, 204, 21, 0.30)' : 'rgba(250, 204, 21, 0.45)',
+    blue: isDark ? 'rgba(56, 189, 248, 0.30)' : 'rgba(56, 189, 248, 0.32)',
+    green: isDark ? 'rgba(74, 222, 128, 0.28)' : 'rgba(74, 222, 128, 0.35)',
+    orange: isDark ? 'rgba(251, 146, 60, 0.30)' : 'rgba(251, 146, 60, 0.36)'
+  }
+  const bg = palette[color] || palette.yellow
+  return `[data-abs-epub3-active="true"], [data-abs-epub3-active="true"] * { background-color: ${bg} !important; border-radius: 3px; transition: background-color 120ms ease; }`
+}
+
+export function parseReadAlongSpeedPresets(raw?: string): number[] {
+  const fallback = [0.75, 1, 1.1, 1.25, 1.5, 1.75, 2]
+  if (!raw || typeof raw !== 'string') return fallback
+  const parsed = raw
+    .split(',')
+    .map((s) => Number(s.trim()))
+    .filter((n) => Number.isFinite(n) && n >= 0.5 && n <= 3)
+    .map((n) => Number(n.toFixed(2)))
+  const unique = Array.from(new Set(parsed)).sort((a, b) => a - b)
+  return unique.length > 0 ? unique : fallback
 }
 
 const STORAGE_KEY = 'ereaderSettings'

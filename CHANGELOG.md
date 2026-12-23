@@ -23,6 +23,21 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v3.0.0+absplus.4] — 2026-12-22 (Pre-release)
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v3.0.0` (last merged upstream commit: [`6ab988ea`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:3.0.0-absplus.4` (`donkevlar/audiobookshelf:3.0.0-absplus.4`)
+
+### Added
+- **Read-Along Highlight Color & Reader Settings (`EreaderSettingsModal.tsx`, `ereaderSettings.ts`):** Added **Highlight Spoken Text** toggle, **Highlight Color** swatches (`Yellow`, `Blue`, `Green`, `Orange`, `Underline`) with live iframe CSS updates, **Chapter Track** toggle, and customizable **Speed Presets**.
+
+### Fixed
+- **Chapter-Change Highlight Reliability (`FoliateView.tsx`, `EreaderOverlay.tsx`):** Fixed spoken-text highlights failing to appear when transitioning across chapters by pruning detached iframe docs, matching live sections by normalized spine href first, resolving SMIL hrefs against `book.sections`, serializing `view.goTo(...)` navigation with `pendingHighlightRef` re-applied on iframe `load`, handling paginated off-screen page turns, and syncing TOC chapter clicks to audio.
+- **Audio Source Switching (`EPUB3 Audio` vs `Audiobook Audio`):** Wired `MediaContext` and `playerProgressStore` so switching to `Audiobook Audio` syncs highlights and transport controls with the global player, hid the switcher when only one source exists, applied `audioOffset` only in audiobook mode, and added `localStorage` offset fallback for non-admin users.
+- **Progress, Session Sync & UX Polish:** Fixed cumulative Read-Along `timeListening` tracking with 10s periodic sync + `PATCH /api/me/progress/:id`, resumed cue highlighting on open, added scrubber preview/commit on pointer release, added `Space` play/pause hotkey, and fixed `<audio>` play/pause/track-switch race handling.
+
+---
+
 ## [v3.0.0+absplus.3] — 2026-12-22 (Pre-release)
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v3.0.0` (last merged upstream commit: [`6ab988ea`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))

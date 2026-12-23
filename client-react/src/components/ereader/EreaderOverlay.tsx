@@ -1,6 +1,6 @@
 'use client'
 
-import { syncLocalPlaybackSessionAction, updateItemEpub3SyncAction } from '@/app/actions/epub3Actions'
+import { syncLocalPlaybackSessionAction, updateItemEpub3SyncAction, updateReadAlongProgressAction } from '@/app/actions/epub3Actions'
 import EreaderSettingsModal from '@/components/ereader/EreaderSettingsModal'
 import EreaderTocDrawer from '@/components/ereader/EreaderTocDrawer'
 import type { FoliateSearchSection } from '@/components/ereader/foliate'
@@ -8,20 +8,20 @@ import FoliateView, { type FoliateViewHandle } from '@/components/ereader/Foliat
 import LoadingIndicator from '@/components/ui/LoadingIndicator'
 import { useMediaContext } from '@/contexts/MediaContext'
 import { useGlobalToast } from '@/contexts/ToastContext'
+import { useUser } from '@/contexts/UserContext'
 import { useEreaderSettings } from '@/hooks/useEreaderSettings'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { withBasePath } from '@/lib/basePath'
 import type { ComicPageInfo } from '@/lib/ereader/ereaderComicDownload'
 import { isComicFormat, usesPageBasedProgress } from '@/lib/ereader/ereaderEbook'
 import { FIXED_LAYOUT_ZOOM_MAX } from '@/lib/ereader/ereaderFixedLayoutZoom'
-import { EREADER_THEME_SHELL_CLASS, supportsReflowableSettings } from '@/lib/ereader/ereaderSettings'
+import { EREADER_THEME_SHELL_CLASS, parseReadAlongSpeedPresets, supportsReflowableSettings } from '@/lib/ereader/ereaderSettings'
 import type { EreaderTocItem } from '@/lib/ereader/ereaderToc'
 import Epub3OverlaySync, { type Epub3Cue, type Epub3EnrichedChapter, type Epub3Manifest } from '@/lib/ereader/Epub3OverlaySync'
 import { mergeClasses } from '@/lib/merge-classes'
+import { getPlayerProgress, subscribePlayerProgress } from '@/lib/player/playerProgressStore'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-
-const READ_ALONG_SPEEDS = [0.75, 1, 1.1, 1.25, 1.5, 1.75, 2]
 
 function formatDurationClock(seconds: number): string {
   const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0))
@@ -65,7 +65,8 @@ export default function EreaderOverlay({
 }: EreaderOverlayProps) {
   const t = useTypeSafeTranslations()
   const { showToast } = useGlobalToast()
-  const { isPlayerFullscreen } = useMediaContext()
+  const { userCanUpdate } = useUser()
+  const { isPlayerFullscreen, isStreaming, isPlaying: isMediaPlaying, playerControls } = useMediaContext()
   const { settings, updateSettings } = useEreaderSettings()
   const [showSettings, setShowSettings] = useState(false)
   const [showToc, setShowToc] = useState(false)
@@ -82,6 +83,7 @@ export default function EreaderOverlay({
   const [overlaySync, setOverlaySync] = useState<Epub3OverlaySync | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [globalTime, setGlobalTime] = useState(savedCurrentTime ?? 0)
+  const [scrubPreviewTime, setScrubPreviewTime] = useState<number | null>(null)
   const [playbackRate, setPlaybackRate] = useState(() => {
     if (typeof window === 'undefined') return 1
     try {
@@ -92,33 +94,53 @@ export default function EreaderOverlay({
     }
   })
   const [audioOffsetMs, setAudioOffsetMs] = useState(0)
-  const [highlightSpokenEnabled, setHighlightSpokenEnabled] = useState(true)
   const [autoFollowEnabled, setAutoFollowEnabled] = useState(true)
   const [audioSource, setAudioSource] = useState<'embedded' | 'audiobook'>('embedded')
-  const [useChapterTrack, setUseChapterTrack] = useState(true)
   const [showSpeedMenu, setShowSpeedMenu] = useState(false)
   const [showChapterMenu, setShowChapterMenu] = useState(false)
+  const highlightSpokenEnabled = settings.readAlongHighlight !== false
+  const useChapterTrack = settings.readAlongChapterTrack !== false
+  const speedPresets = useMemo(() => parseReadAlongSpeedPresets(settings.readAlongSpeedPresets), [settings.readAlongSpeedPresets])
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const activeTrackIndexRef = useRef<number | null>(null)
   const activeCueRef = useRef<Epub3Cue | null>(null)
-  const listenedSecondsRef = useRef(0)
+  const totalListenedRef = useRef(0)
+  const lastReportedListenedRef = useRef(0)
   const sessionStartRef = useRef<number>(Date.now())
+  const seekSeqRef = useRef(0)
   const showSettingsRef = useRef(showSettings)
   const showTocRef = useRef(showToc)
+  const showSpeedMenuRef = useRef(showSpeedMenu)
+  const showChapterMenuRef = useRef(showChapterMenu)
   const foliateRef = useRef<FoliateViewHandle>(null)
   const searchRequestIdRef = useRef(0)
+
+  showSpeedMenuRef.current = showSpeedMenu
+  showChapterMenuRef.current = showChapterMenu
+
+  const isAudiobookStreaming = isStreaming(libraryItemId)
+  const isAudiobookActive = audioSource === 'audiobook'
+  const effectiveIsPlaying = isAudiobookActive ? isMediaPlaying(libraryItemId) : isPlaying
+  const applyOffset = isAudiobookActive
+  const canSwitchAudioSource = Boolean(overlaySync?.hasEmbeddedAudio && overlaySync?.manifest?.hasAudiobookAudio)
+  const effectiveTotalDuration = isAudiobookActive
+    ? overlaySync?.manifest?.audiobookDuration || overlaySync?.totalDuration || 0
+    : overlaySync?.totalDuration || 0
 
   // Fetch EPUB3 SMIL manifest when in Read-Along mode
   useEffect(() => {
     if (!isOpen || !readAlong) {
       setOverlaySync(null)
       setIsPlaying(false)
+      activeTrackIndexRef.current = null
+      activeCueRef.current = null
       return
     }
 
     let cancelled = false
     sessionStartRef.current = Date.now()
-    listenedSecondsRef.current = 0
+    totalListenedRef.current = 0
+    lastReportedListenedRef.current = 0
 
     const loadManifest = async () => {
       try {
@@ -129,8 +151,38 @@ export default function EreaderOverlay({
         const manifest = (await res.json()) as Epub3Manifest
         if (cancelled) return
         const sync = new Epub3OverlaySync(manifest)
+        // Check localStorage offset fallback for non-admin users
+        try {
+          const localOffset = Number(localStorage.getItem(`epub3Offset-${libraryItemId}`))
+          if (!sync.audioOffset && Number.isFinite(localOffset) && localOffset !== 0) {
+            sync.setAudioOffset(localOffset)
+          }
+        } catch {
+          // ignore
+        }
         setOverlaySync(sync)
         setAudioOffsetMs(Math.round((sync.audioOffset || 0) * 1000))
+
+        // Determine initial audio source from manifest & current playback state
+        const preferAudiobook =
+          (isStreaming(libraryItemId) && manifest.hasAudiobookAudio) ||
+          (!sync.hasEmbeddedAudio && manifest.hasAudiobookAudio) ||
+          (manifest.syncMode === 'audiobook' && manifest.hasAudiobookAudio)
+        setAudioSource(preferAudiobook ? 'audiobook' : 'embedded')
+
+        // Highlight resumed cue immediately on open
+        const resumePos = preferAudiobook && isStreaming(libraryItemId) ? getPlayerProgress().currentTime : (savedCurrentTime ?? 0)
+        if (resumePos > 0 && sync.hasCues) {
+          setGlobalTime(resumePos)
+          const cue = sync.findCueAtTime(resumePos, !!preferAudiobook)
+          if (cue) {
+            activeCueRef.current = cue
+            foliateRef.current?.highlightReadAlongFragment(cue.textHref, cue.fragmentId, sync.activeClass, {
+              highlightEnabled: settings.readAlongHighlight !== false,
+              autoFollow: true
+            })
+          }
+        }
       } catch (err) {
         console.error('[EreaderOverlay] Failed to load EPUB3 manifest:', err)
       }
@@ -140,22 +192,35 @@ export default function EreaderOverlay({
     return () => {
       cancelled = true
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, libraryItemId, readAlong])
 
   const readAlongChapters = useMemo<Epub3EnrichedChapter[]>(() => {
     if (!overlaySync) return []
+    if (isAudiobookActive && overlaySync.manifest?.audiobookChapters?.length) {
+      return overlaySync.manifest.audiobookChapters.map((ch, idx) => ({
+        index: idx,
+        spineIndex: idx,
+        textHref: '',
+        title: ch.title || `Chapter ${idx + 1}`,
+        start: ch.start,
+        end: ch.end
+      }))
+    }
     return overlaySync.getChaptersWithTitles(toc)
-  }, [overlaySync, toc])
+  }, [isAudiobookActive, overlaySync, toc])
+
+  const displayedTime = scrubPreviewTime ?? globalTime
 
   const currentChapterInfo = useMemo(() => {
     if (!overlaySync || !readAlongChapters.length) return null
-    return overlaySync.findChapterAtTime(globalTime, readAlongChapters, true)
-  }, [globalTime, overlaySync, readAlongChapters])
+    return overlaySync.findChapterAtTime(displayedTime, readAlongChapters, applyOffset)
+  }, [applyOffset, displayedTime, overlaySync, readAlongChapters])
 
   const syncHighlightForTime = useCallback(
     (timeSeconds: number, force = false) => {
       if (!overlaySync) return
-      const cue: Epub3Cue | null = overlaySync.findCueAtTime(timeSeconds, true)
+      const cue: Epub3Cue | null = overlaySync.findCueAtTime(timeSeconds, applyOffset)
       if (!cue || (!force && cue.id === activeCueRef.current?.id)) return
       activeCueRef.current = cue
       foliateRef.current?.highlightReadAlongFragment(cue.textHref, cue.fragmentId, overlaySync.activeClass, {
@@ -163,23 +228,25 @@ export default function EreaderOverlay({
         autoFollow: autoFollowEnabled
       })
     },
-    [autoFollowEnabled, highlightSpokenEnabled, overlaySync]
+    [applyOffset, autoFollowEnabled, highlightSpokenEnabled, overlaySync]
   )
 
+  // Sync spoken highlight whenever persisted readAlongHighlight setting toggles
+  useEffect(() => {
+    if (!readAlong || !overlaySync) return
+    if (!highlightSpokenEnabled) {
+      foliateRef.current?.clearReadAlongHighlight()
+    } else if (activeCueRef.current) {
+      foliateRef.current?.highlightReadAlongFragment(activeCueRef.current.textHref, activeCueRef.current.fragmentId, overlaySync.activeClass, {
+        highlightEnabled: true,
+        autoFollow: false
+      })
+    }
+  }, [highlightSpokenEnabled, overlaySync, readAlong])
+
   const handleToggleHighlight = useCallback(() => {
-    setHighlightSpokenEnabled((prev) => {
-      const next = !prev
-      if (!next) {
-        foliateRef.current?.clearReadAlongHighlight()
-      } else if (overlaySync && activeCueRef.current) {
-        foliateRef.current?.highlightReadAlongFragment(activeCueRef.current.textHref, activeCueRef.current.fragmentId, overlaySync.activeClass, {
-          highlightEnabled: true,
-          autoFollow: false
-        })
-      }
-      return next
-    })
-  }, [overlaySync])
+    updateSettings({ readAlongHighlight: !highlightSpokenEnabled })
+  }, [highlightSpokenEnabled, updateSettings])
 
   const handleSetPlaybackRate = useCallback((rate: number) => {
     const clamped = Number(Math.max(0.5, Math.min(3, rate)).toFixed(2))
@@ -195,49 +262,83 @@ export default function EreaderOverlay({
   }, [])
 
   const reportReadAlongSession = useCallback(
-    async (currentPos: number) => {
-      if (!readAlong || !overlaySync || listenedSecondsRef.current < 2) return
+    async (currentPos: number, forceProgress = false) => {
+      if (!readAlong || !overlaySync || isAudiobookActive) return
+      const delta = totalListenedRef.current - lastReportedListenedRef.current
+      if (!forceProgress && delta < 2) return
       const duration = overlaySync.totalDuration || 0
-      const timeListening = Math.round(listenedSecondsRef.current)
-      listenedSecondsRef.current = 0
+      const timeListening = Math.round(totalListenedRef.current)
+      lastReportedListenedRef.current = totalListenedRef.current
+      const progress = duration > 0 ? Math.max(0, Math.min(1, currentPos / duration)) : 0
+      const isFinished = duration > 0 && currentPos >= duration - 2
+
       try {
-        await syncLocalPlaybackSessionAction({
-          id: `readalong-${libraryItemId}-${sessionStartRef.current}`,
-          libraryId: libraryId || '',
-          libraryItemId,
-          mediaType: 'book',
-          displayTitle: title,
-          duration,
-          playMethod: 3,
-          mediaPlayer: 'epub3-readalong',
-          timeListening,
-          startTime: savedCurrentTime ?? 0,
-          currentTime: currentPos,
-          startedAt: sessionStartRef.current,
-          updatedAt: Date.now()
-        })
+        if (timeListening >= 2) {
+          const now = new Date()
+          await syncLocalPlaybackSessionAction({
+            id: `readalong-${libraryItemId}-${sessionStartRef.current}`,
+            libraryId: libraryId || '',
+            libraryItemId,
+            mediaType: 'book',
+            displayTitle: title,
+            duration,
+            playMethod: 3,
+            mediaPlayer: 'epub3-readalong',
+            date: now.toISOString().slice(0, 10),
+            dayOfWeek: now.toLocaleDateString('en-US', { weekday: 'long' }),
+            timeListening,
+            startTime: savedCurrentTime ?? 0,
+            currentTime: currentPos,
+            startedAt: sessionStartRef.current,
+            updatedAt: Date.now()
+          })
+        }
+        if (duration > 0) {
+          await updateReadAlongProgressAction(libraryItemId, {
+            duration,
+            currentTime: currentPos,
+            progress,
+            isFinished
+          })
+        }
       } catch {
         // Non-fatal
       }
     },
-    [libraryId, libraryItemId, overlaySync, readAlong, savedCurrentTime, title]
+    [isAudiobookActive, libraryId, libraryItemId, overlaySync, readAlong, savedCurrentTime, title]
   )
 
   const seekToGlobalTime = useCallback(
     (targetTime: number, autoPlay?: boolean) => {
-      if (!overlaySync || !audioRef.current) return
-      const clamped = Math.max(0, Math.min(overlaySync.totalDuration || Infinity, targetTime))
+      if (!overlaySync) return
+      const clamped = Math.max(0, Math.min(effectiveTotalDuration || Infinity, targetTime))
+
+      if (isAudiobookActive) {
+        if (isAudiobookStreaming) {
+          playerControls.seek(clamped)
+          if (autoPlay && !isMediaPlaying(libraryItemId)) {
+            playerControls.playPause()
+          }
+        }
+        setGlobalTime(clamped)
+        syncHighlightForTime(clamped, true)
+        return
+      }
+
+      if (!audioRef.current) return
       const trackInfo = overlaySync.findTrackAtTime(clamped)
       if (!trackInfo) return
 
       const audio = audioRef.current
       const trackUrl = withBasePath(`/internal-api/items/${libraryItemId}/epub3/audio/${trackInfo.track.index}`)
+      const mySeq = ++seekSeqRef.current
 
       if (activeTrackIndexRef.current !== trackInfo.track.index) {
         activeTrackIndexRef.current = trackInfo.track.index
         audio.src = trackUrl
         audio.playbackRate = playbackRate
         const onLoaded = () => {
+          if (seekSeqRef.current !== mySeq) return
           audio.currentTime = trackInfo.localTime
           if (autoPlay ?? isPlaying) {
             void audio.play().catch(() => {})
@@ -253,18 +354,25 @@ export default function EreaderOverlay({
       }
 
       setGlobalTime(clamped)
-      syncHighlightForTime(clamped)
+      syncHighlightForTime(clamped, true)
     },
-    [isPlaying, libraryItemId, overlaySync, playbackRate, syncHighlightForTime]
+    [effectiveTotalDuration, isAudiobookActive, isAudiobookStreaming, isMediaPlaying, isPlaying, libraryItemId, overlaySync, playbackRate, playerControls, syncHighlightForTime]
   )
 
   const togglePlayPause = useCallback(() => {
-    if (!overlaySync || !audioRef.current) return
+    if (!overlaySync) return
+    if (isAudiobookActive) {
+      if (isAudiobookStreaming) {
+        playerControls.playPause()
+      }
+      return
+    }
+    if (!audioRef.current) return
     const audio = audioRef.current
     if (isPlaying) {
       audio.pause()
       setIsPlaying(false)
-      void reportReadAlongSession(globalTime)
+      void reportReadAlongSession(globalTime, true)
       return
     }
 
@@ -278,31 +386,53 @@ export default function EreaderOverlay({
         .then(() => setIsPlaying(true))
         .catch(() => {})
     }
-  }, [globalTime, isPlaying, overlaySync, playbackRate, reportReadAlongSession, seekToGlobalTime])
+  }, [globalTime, isAudiobookActive, isAudiobookStreaming, isPlaying, overlaySync, playbackRate, playerControls, reportReadAlongSession, seekToGlobalTime])
+
+  const handleSwitchAudioSource = useCallback(() => {
+    if (!canSwitchAudioSource || !overlaySync) return
+    if (audioSource === 'embedded') {
+      audioRef.current?.pause()
+      setIsPlaying(false)
+      void reportReadAlongSession(globalTime, true)
+      setAudioSource('audiobook')
+      if (isAudiobookStreaming) {
+        const currentAudioTime = getPlayerProgress().currentTime
+        setGlobalTime(currentAudioTime)
+        syncHighlightForTime(currentAudioTime, true)
+      }
+    } else {
+      if (isAudiobookStreaming && isMediaPlaying(libraryItemId)) {
+        playerControls.playPause()
+      }
+      setAudioSource('embedded')
+      const targetPos = overlaySync.toSmilTime(globalTime, true)
+      seekToGlobalTime(targetPos, false)
+    }
+  }, [audioSource, canSwitchAudioSource, globalTime, isAudiobookStreaming, isMediaPlaying, libraryItemId, overlaySync, playerControls, reportReadAlongSession, seekToGlobalTime, syncHighlightForTime])
 
   const handleFragmentClick = useCallback(
     (sectionHref: string, fragmentId: string) => {
       if (!overlaySync) return
       const cue = overlaySync.findCueByFragment(sectionHref, fragmentId)
       if (!cue) return
-      const targetTime = overlaySync.getAudioTimeForCue(cue, true)
+      const targetTime = overlaySync.getAudioTimeForCue(cue, applyOffset)
       seekToGlobalTime(targetTime, true)
-      setIsPlaying(true)
+      if (!isAudiobookActive) setIsPlaying(true)
     },
-    [overlaySync, seekToGlobalTime]
+    [applyOffset, isAudiobookActive, overlaySync, seekToGlobalTime]
   )
 
   const handleJumpPrevCue = useCallback(() => {
     if (!overlaySync) return
     const prev = overlaySync.getPrevCue(activeCueRef.current)
-    if (prev) seekToGlobalTime(overlaySync.getAudioTimeForCue(prev, true))
-  }, [overlaySync, seekToGlobalTime])
+    if (prev) seekToGlobalTime(overlaySync.getAudioTimeForCue(prev, applyOffset))
+  }, [applyOffset, overlaySync, seekToGlobalTime])
 
   const handleJumpNextCue = useCallback(() => {
     if (!overlaySync) return
     const next = overlaySync.getNextCue(activeCueRef.current)
-    if (next) seekToGlobalTime(overlaySync.getAudioTimeForCue(next, true))
-  }, [overlaySync, seekToGlobalTime])
+    if (next) seekToGlobalTime(overlaySync.getAudioTimeForCue(next, applyOffset))
+  }, [applyOffset, overlaySync, seekToGlobalTime])
 
   const handleAdjustOffset = useCallback(
     async (deltaMs: number) => {
@@ -312,15 +442,52 @@ export default function EreaderOverlay({
       setAudioOffsetMs(nextMs)
       overlaySync.setAudioOffset(nextSeconds)
       try {
-        await updateItemEpub3SyncAction(libraryItemId, { audioOffset: nextSeconds })
+        localStorage.setItem(`epub3Offset-${libraryItemId}`, String(nextSeconds))
       } catch {
-        // Non-fatal
+        // ignore
+      }
+      if (userCanUpdate) {
+        try {
+          await updateItemEpub3SyncAction(libraryItemId, { audioOffset: nextSeconds })
+        } catch {
+          // Non-fatal
+        }
       }
     },
-    [audioOffsetMs, libraryItemId, overlaySync]
+    [audioOffsetMs, libraryItemId, overlaySync, userCanUpdate]
   )
 
-  // Wire audio timeupdate & ended events
+  // Subscribe to global MediaContext audiobook progress when in Audiobook Audio mode
+  useEffect(() => {
+    if (!isOpen || !readAlong || !isAudiobookActive || !isAudiobookStreaming || !overlaySync) return
+    const syncFromPlayer = () => {
+      const pos = getPlayerProgress().currentTime
+      setGlobalTime(pos)
+      syncHighlightForTime(pos)
+    }
+    syncFromPlayer()
+    return subscribePlayerProgress(syncFromPlayer)
+  }, [isAudiobookActive, isAudiobookStreaming, isOpen, overlaySync, readAlong, syncHighlightForTime])
+
+  // Periodic 10s progress & session sync while embedded audio is playing
+  const globalTimeRef = useRef(globalTime)
+  globalTimeRef.current = globalTime
+  const reportSessionRef = useRef(reportReadAlongSession)
+  reportSessionRef.current = reportReadAlongSession
+  useEffect(() => {
+    if (!isOpen || !readAlong || !isPlaying || isAudiobookActive) return
+    const timer = setInterval(() => {
+      void reportSessionRef.current(globalTimeRef.current)
+    }, 10000)
+    return () => clearInterval(timer)
+  }, [isAudiobookActive, isOpen, isPlaying, readAlong])
+
+  // Ref-backed embedded <audio> listeners to avoid listener churn on state changes
+  const syncHighlightRef = useRef(syncHighlightForTime)
+  syncHighlightRef.current = syncHighlightForTime
+  const seekToGlobalTimeRef = useRef(seekToGlobalTime)
+  seekToGlobalTimeRef.current = seekToGlobalTime
+
   useEffect(() => {
     const audio = audioRef.current
     if (!audio || !overlaySync) return
@@ -331,32 +498,45 @@ export default function EreaderOverlay({
       if (!track) return
       const now = Date.now()
       if (!audio.paused) {
-        listenedSecondsRef.current += Math.min(2, (now - lastTick) / 1000)
+        totalListenedRef.current += Math.min(2, (now - lastTick) / 1000)
       }
       lastTick = now
       const currentGlobal = track.startOffset + audio.currentTime
       setGlobalTime(currentGlobal)
-      syncHighlightForTime(currentGlobal)
+      syncHighlightRef.current(currentGlobal)
     }
+
+    const onPlay = () => {
+      lastTick = Date.now()
+      setIsPlaying(true)
+    }
+    const onPause = () => setIsPlaying(false)
+    const onError = () => setIsPlaying(false)
 
     const onEnded = () => {
       const currentIdx = overlaySync.audioTracks.findIndex((t) => t.index === activeTrackIndexRef.current)
       const nextTrack = currentIdx >= 0 ? overlaySync.audioTracks[currentIdx + 1] : null
       if (nextTrack && nextTrack.existsInArchive !== false) {
-        seekToGlobalTime(nextTrack.startOffset + 0.01, true)
+        seekToGlobalTimeRef.current(nextTrack.startOffset + 0.01, true)
       } else {
         setIsPlaying(false)
-        void reportReadAlongSession(overlaySync.totalDuration)
+        void reportSessionRef.current(overlaySync.totalDuration, true)
       }
     }
 
     audio.addEventListener('timeupdate', onTimeUpdate)
+    audio.addEventListener('play', onPlay)
+    audio.addEventListener('pause', onPause)
+    audio.addEventListener('error', onError)
     audio.addEventListener('ended', onEnded)
     return () => {
       audio.removeEventListener('timeupdate', onTimeUpdate)
+      audio.removeEventListener('play', onPlay)
+      audio.removeEventListener('pause', onPause)
+      audio.removeEventListener('error', onError)
       audio.removeEventListener('ended', onEnded)
     }
-  }, [overlaySync, reportReadAlongSession, seekToGlobalTime, syncHighlightForTime])
+  }, [overlaySync])
 
   showSettingsRef.current = showSettings
   showTocRef.current = showToc
@@ -427,8 +607,22 @@ export default function EreaderOverlay({
     [resetSearch]
   )
 
-  const handleGoToChapter = useCallback((href: string) => {
-    foliateRef.current?.goTo(href)
+  const handleGoToChapter = useCallback(
+    (href: string) => {
+      foliateRef.current?.goTo(href)
+      if (readAlong && overlaySync) {
+        const cue = overlaySync.findFirstCueForSection(href)
+        if (cue) {
+          seekToGlobalTime(overlaySync.getAudioTimeForCue(cue, applyOffset), false)
+        }
+      }
+    },
+    [applyOffset, overlaySync, readAlong, seekToGlobalTime]
+  )
+
+  const handleDismissPopovers = useCallback(() => {
+    setShowSpeedMenu(false)
+    setShowChapterMenu(false)
   }, [])
 
   const handleGoToSearchResult = useCallback((cfi: string) => {
@@ -446,6 +640,11 @@ export default function EreaderOverlay({
   }, [isOpen, resetSearch])
 
   const handleCloseRequest = useCallback(() => {
+    if (showSpeedMenuRef.current || showChapterMenuRef.current) {
+      setShowSpeedMenu(false)
+      setShowChapterMenu(false)
+      return
+    }
     if (showSettingsRef.current) {
       setShowSettings(false)
       return
@@ -456,7 +655,7 @@ export default function EreaderOverlay({
     }
     if (readAlong) {
       audioRef.current?.pause()
-      void reportReadAlongSession(globalTime)
+      void reportReadAlongSession(globalTime, true)
     }
     onClose()
   }, [globalTime, handleCloseToc, onClose, readAlong, reportReadAlongSession])
@@ -564,6 +763,8 @@ export default function EreaderOverlay({
             onLoading={setIsLoading}
             onDownloadProgress={setDownloadProgress}
             onFragmentClick={readAlong ? handleFragmentClick : undefined}
+            onTogglePlayPause={readAlong ? togglePlayPause : undefined}
+            onDismissPopovers={handleDismissPopovers}
           />
           {isLoading && (
             <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-2">
@@ -613,7 +814,7 @@ export default function EreaderOverlay({
         />
       </main>
 
-      {readAlong && (
+      {readAlong && overlaySync?.hasCues && (
         <footer className="border-border bg-primary/95 relative flex shrink-0 flex-col gap-1 border-t px-3 py-2 text-white">
           <audio ref={audioRef} className="hidden" preload="metadata" />
 
@@ -646,7 +847,7 @@ export default function EreaderOverlay({
           {showSpeedMenu && (
             <div className="border-border bg-primary absolute end-3 bottom-full z-50 mb-2 w-60 rounded-lg border p-3 shadow-xl">
               <div className="mb-2 flex flex-wrap gap-1.5">
-                {READ_ALONG_SPEEDS.map((speed) => (
+                {speedPresets.map((speed) => (
                   <button
                     key={speed}
                     type="button"
@@ -691,7 +892,7 @@ export default function EreaderOverlay({
                 className="material-symbols rounded-full p-1 text-xl text-gray-200 hover:bg-white/10 hover:text-white disabled:opacity-40"
                 disabled={!overlaySync}
                 onClick={() => {
-                  const prev = overlaySync?.getPrevChapter(globalTime, readAlongChapters, true)
+                  const prev = overlaySync?.getPrevChapter(globalTime, readAlongChapters, applyOffset)
                   if (prev) seekToGlobalTime(prev.start)
                 }}
                 aria-label={t('ButtonPreviousChapter')}
@@ -722,11 +923,11 @@ export default function EreaderOverlay({
               <button
                 type="button"
                 className="bg-accent text-primary mx-1 flex h-9 w-9 items-center justify-center rounded-full shadow hover:opacity-90 disabled:opacity-40"
-                disabled={!overlaySync?.hasEmbeddedAudio}
+                disabled={isAudiobookActive ? !isAudiobookStreaming : !overlaySync?.hasEmbeddedAudio}
                 onClick={togglePlayPause}
-                aria-label={isPlaying ? t('ButtonPause') : t('ButtonPlay')}
+                aria-label={effectiveIsPlaying ? t('ButtonPause') : t('ButtonPlay')}
               >
-                <span className="material-symbols fill text-2xl">{isPlaying ? 'pause' : 'play_arrow'}</span>
+                <span className="material-symbols fill text-2xl">{effectiveIsPlaying ? 'pause' : 'play_arrow'}</span>
               </button>
               <button
                 type="button"
@@ -753,7 +954,7 @@ export default function EreaderOverlay({
                 className="material-symbols rounded-full p-1 text-xl text-gray-200 hover:bg-white/10 hover:text-white disabled:opacity-40"
                 disabled={!overlaySync}
                 onClick={() => {
-                  const next = overlaySync?.getNextChapter(globalTime, readAlongChapters, true)
+                  const next = overlaySync?.getNextChapter(globalTime, readAlongChapters, applyOffset)
                   if (next) seekToGlobalTime(next.start)
                 }}
                 aria-label={t('ButtonNextChapter')}
@@ -768,14 +969,21 @@ export default function EreaderOverlay({
               {(() => {
                 const activeCh = useChapterTrack ? currentChapterInfo?.chapter : null
                 const minVal = activeCh ? activeCh.start : 0
-                const maxVal = activeCh ? Math.max(activeCh.start + 1, activeCh.end) : overlaySync?.totalDuration || 1
-                const elapsed = Math.max(0, globalTime - minVal)
+                const maxVal = activeCh ? Math.max(activeCh.start + 1, activeCh.end) : effectiveTotalDuration || 1
+                const elapsed = Math.max(0, displayedTime - minVal)
                 const span = Math.max(1, maxVal - minVal)
+                const commitScrub = () => {
+                  if (scrubPreviewTime !== null) {
+                    const target = scrubPreviewTime
+                    setScrubPreviewTime(null)
+                    seekToGlobalTime(target)
+                  }
+                }
                 return (
                   <div className="flex w-full max-w-lg items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setUseChapterTrack((v) => !v)}
+                      onClick={() => updateSettings({ readAlongChapterTrack: !useChapterTrack })}
                       title={t('LabelToggleChapterTrack')}
                       className="w-12 text-end font-mono text-xs tabular-nums opacity-80 hover:opacity-100"
                     >
@@ -787,18 +995,22 @@ export default function EreaderOverlay({
                         min={minVal}
                         max={maxVal}
                         step={0.5}
-                        value={Math.min(maxVal, Math.max(minVal, globalTime))}
-                        onChange={(e) => seekToGlobalTime(Number(e.target.value))}
+                        value={Math.min(maxVal, Math.max(minVal, displayedTime))}
+                        onChange={(e) => setScrubPreviewTime(Number(e.target.value))}
+                        onPointerUp={commitScrub}
+                        onMouseUp={commitScrub}
+                        onTouchEnd={commitScrub}
+                        onKeyUp={commitScrub}
                         aria-label={t('LabelReadAlongScrubber')}
                         className="relative z-10 h-1.5 w-full cursor-pointer accent-yellow-400"
                       />
-                      {!useChapterTrack && readAlongChapters.length > 1 && (overlaySync?.totalDuration || 0) > 0 && (
+                      {!useChapterTrack && readAlongChapters.length > 1 && effectiveTotalDuration > 0 && (
                         <div className="pointer-events-none absolute inset-x-0 top-1/2 z-0 h-2 -translate-y-1/2">
                           {readAlongChapters.map((ch) => (
                             <span
                               key={ch.index}
                               className="absolute top-0 h-2 w-0.5 bg-white/40"
-                              style={{ left: `${Math.min(100, Math.max(0, (ch.start / (overlaySync?.totalDuration || 1)) * 100))}%` }}
+                              style={{ left: `${Math.min(100, Math.max(0, (ch.start / effectiveTotalDuration) * 100))}%` }}
                             />
                           ))}
                         </div>
@@ -865,16 +1077,18 @@ export default function EreaderOverlay({
                 <span className="hidden md:inline">{t('ButtonReadAlongAutoFollow')}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setAudioSource((prev) => (prev === 'embedded' ? 'audiobook' : 'embedded'))}
-                className="flex items-center gap-1 rounded border border-white/15 bg-white/5 px-2 py-1 text-gray-200 hover:bg-white/15"
-              >
-                <span className="material-symbols text-sm">swap_horiz</span>
-                <span className="hidden lg:inline">
-                  {audioSource === 'embedded' ? t('LabelEpub3AudioSource') : t('LabelAudiobookAudioSource')}
-                </span>
-              </button>
+              {canSwitchAudioSource && (
+                <button
+                  type="button"
+                  onClick={handleSwitchAudioSource}
+                  className="flex items-center gap-1 rounded border border-white/15 bg-white/5 px-2 py-1 text-gray-200 hover:bg-white/15"
+                >
+                  <span className="material-symbols text-sm">swap_horiz</span>
+                  <span className="hidden lg:inline">
+                    {audioSource === 'embedded' ? t('LabelEpub3AudioSource') : t('LabelAudiobookAudioSource')}
+                  </span>
+                </button>
+              )}
 
               {audioSource === 'audiobook' && (
                 <div className="flex items-center gap-1 rounded border border-white/15 bg-white/5 px-1.5 py-0.5">
@@ -905,6 +1119,7 @@ export default function EreaderOverlay({
       <EreaderSettingsModal
         isOpen={showSettings}
         ebookFormat={ebookFormat}
+        readAlong={readAlong}
         settings={settings}
         onChange={updateSettings}
         onClose={() => setShowSettings(false)}

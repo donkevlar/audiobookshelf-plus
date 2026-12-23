@@ -24,9 +24,36 @@ import {
 import { withBasePath } from '@/lib/basePath'
 import { FixedLayoutZoomController, getFixedLayoutPageSize } from '@/lib/ereader/ereaderFixedLayoutZoom'
 import { attachEpubSecurity } from '@/lib/ereader/ereaderSecurity'
-import { applyEreaderSettingsToView, type EreaderSettings } from '@/lib/ereader/ereaderSettings'
+import { applyEreaderSettingsToView, buildReadAlongHighlightCss, type EreaderSettings } from '@/lib/ereader/ereaderSettings'
 import { normalizeEreaderToc, type EreaderTocItem } from '@/lib/ereader/ereaderToc'
+import { normalizeHref } from '@/lib/ereader/Epub3OverlaySync'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react'
+
+interface PendingCueHighlight {
+  textHref: string
+  fragmentId: string
+  activeClass: string
+  highlightEnabled: boolean
+  autoFollow: boolean
+}
+
+function resolveSpineHref(view: FoliateViewElement | null, textHref: string): string {
+  const sections = view?.book?.sections
+  if (!sections?.length || !textHref) return textHref
+  const normTarget = normalizeHref(textHref)
+  const targetBase = normTarget.slice(normTarget.lastIndexOf('/') + 1)
+
+  for (const sec of sections) {
+    if (!sec?.id) continue
+    if (normalizeHref(sec.id) === normTarget) return sec.id
+  }
+  for (const sec of sections) {
+    if (!sec?.id) continue
+    const normSec = normalizeHref(sec.id)
+    if (normSec.slice(normSec.lastIndexOf('/') + 1) === targetBase) return sec.id
+  }
+  return textHref
+}
 
 const PROGRESS_DEBOUNCE_MS = 2000
 const LOADING_INDICATOR_DELAY_MS = 150
@@ -75,6 +102,8 @@ interface FoliateViewProps {
   onLoading?: (loading: boolean) => void
   onDownloadProgress?: (percent: number | null) => void
   onFragmentClick?: (sectionHref: string, fragmentId: string) => void
+  onTogglePlayPause?: () => void
+  onDismissPopovers?: () => void
 }
 
 const FoliateView = forwardRef<FoliateViewHandle, FoliateViewProps>(function FoliateView(
@@ -96,20 +125,27 @@ const FoliateView = forwardRef<FoliateViewHandle, FoliateViewProps>(function Fol
     onError,
     onLoading,
     onDownloadProgress,
-    onFragmentClick
+    onFragmentClick,
+    onTogglePlayPause,
+    onDismissPopovers
   },
   ref
 ) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<FoliateViewElement | null>(null)
-  const contentDocsRef = useRef<Set<Document>>(new Set())
+  const contentDocsRef = useRef<Map<Document, string>>(new Map())
   const lastHighlightedElRef = useRef<Element | null>(null)
   const lastHighlightedClassRef = useRef<string>('abs-epub3-active')
-  const lastNavigatedHrefRef = useRef<string | null>(null)
+  const pendingHighlightRef = useRef<PendingCueHighlight | null>(null)
+  const isNavigatingRef = useRef(false)
   const onDownloadProgressRef = useRef(onDownloadProgress)
   const onFragmentClickRef = useRef(onFragmentClick)
+  const onTogglePlayPauseRef = useRef(onTogglePlayPause)
+  const onDismissPopoversRef = useRef(onDismissPopovers)
   onDownloadProgressRef.current = onDownloadProgress
   onFragmentClickRef.current = onFragmentClick
+  onTogglePlayPauseRef.current = onTogglePlayPause
+  onDismissPopoversRef.current = onDismissPopovers
   const tocRef = useRef<EreaderTocItem[]>([])
   const onTocReadyRef = useRef(onTocReady)
 
@@ -167,6 +203,115 @@ const FoliateView = forwardRef<FoliateViewHandle, FoliateViewProps>(function Fol
     },
     [pageBased]
   )
+
+  const applyHighlightToLiveDocs = useCallback((pending: PendingCueHighlight, allowNavigate: boolean) => {
+    // Prune detached iframe docs first so stale chapter DOMs never shadow the active chapter
+    const liveEntries: Array<[Document, string]> = []
+    for (const [doc, href] of contentDocsRef.current.entries()) {
+      try {
+        if (doc.defaultView && doc.isConnected) {
+          liveEntries.push([doc, href])
+        } else {
+          contentDocsRef.current.delete(doc)
+        }
+      } catch {
+        contentDocsRef.current.delete(doc)
+      }
+    }
+
+    if (lastHighlightedElRef.current) {
+      try {
+        lastHighlightedElRef.current.classList.remove(lastHighlightedClassRef.current)
+        lastHighlightedElRef.current.removeAttribute('data-abs-epub3-active')
+      } catch {
+        // Element may be from an unloaded iframe
+      }
+      lastHighlightedElRef.current = null
+    }
+
+    const normTarget = normalizeHref(pending.textHref)
+    const targetBase = normTarget.slice(normTarget.lastIndexOf('/') + 1)
+
+    // Pass 1: exact or basename section href match in live docs
+    let targetEl: Element | null = null
+    for (const [doc, docHref] of liveEntries) {
+      const normDoc = normalizeHref(docHref)
+      const docBase = normDoc.slice(normDoc.lastIndexOf('/') + 1)
+      if (normTarget && (normDoc === normTarget || (targetBase && docBase === targetBase))) {
+        try {
+          const found = doc.getElementById(pending.fragmentId)
+          if (found) {
+            targetEl = found
+            break
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    // Pass 2: fallback scan across remaining live connected docs
+    if (!targetEl) {
+      for (const [doc] of liveEntries) {
+        try {
+          const found = doc.getElementById(pending.fragmentId)
+          if (found) {
+            targetEl = found
+            break
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    if (targetEl) {
+      if (pending.highlightEnabled) {
+        targetEl.classList.add(pending.activeClass)
+        targetEl.setAttribute('data-abs-epub3-active', 'true')
+        lastHighlightedElRef.current = targetEl
+        lastHighlightedClassRef.current = pending.activeClass
+      }
+
+      if (pending.autoFollow && allowNavigate && isReadyRef.current) {
+        try {
+          const rect = targetEl.getBoundingClientRect()
+          const win = targetEl.ownerDocument?.defaultView
+          const vw = win?.innerWidth || 0
+          const vh = win?.innerHeight || 0
+          const isVisible = rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.left < vw && rect.bottom > 0 && rect.top < vh
+          if (!isVisible && !isNavigatingRef.current) {
+            const resolvedHref = resolveSpineHref(viewRef.current, pending.textHref)
+            isNavigatingRef.current = true
+            void Promise.resolve(viewRef.current?.goTo(`${resolvedHref}#${pending.fragmentId}`)).finally(() => {
+              isNavigatingRef.current = false
+              const latest = pendingHighlightRef.current
+              if (latest) {
+                requestAnimationFrame(() => applyHighlightToLiveDocs(latest, false))
+              }
+            })
+          }
+        } catch {
+          // ignore viewport check errors
+        }
+      }
+      return true
+    }
+
+    // Element not in any currently loaded chapter iframe — navigate if autoFollow is on
+    if (pending.autoFollow && allowNavigate && isReadyRef.current && !isNavigatingRef.current) {
+      const resolvedHref = resolveSpineHref(viewRef.current, pending.textHref)
+      isNavigatingRef.current = true
+      void Promise.resolve(viewRef.current?.goTo(`${resolvedHref}#${pending.fragmentId}`)).finally(() => {
+        isNavigatingRef.current = false
+        const latest = pendingHighlightRef.current
+        if (latest) {
+          requestAnimationFrame(() => applyHighlightToLiveDocs(latest, false))
+        }
+      })
+    }
+    return false
+  }, [])
 
   useImperativeHandle(ref, () => ({
     goLeft: () => {
@@ -245,6 +390,7 @@ const FoliateView = forwardRef<FoliateViewHandle, FoliateViewProps>(function Fol
       })
     },
     clearReadAlongHighlight: () => {
+      pendingHighlightRef.current = null
       if (lastHighlightedElRef.current) {
         try {
           lastHighlightedElRef.current.classList.remove(lastHighlightedClassRef.current)
@@ -261,60 +407,19 @@ const FoliateView = forwardRef<FoliateViewHandle, FoliateViewProps>(function Fol
       activeClass: string,
       options?: { highlightEnabled?: boolean; autoFollow?: boolean }
     ) => {
-      const highlightEnabled = options?.highlightEnabled !== false
-      const autoFollow = options?.autoFollow !== false
-
-      if (lastHighlightedElRef.current) {
-        try {
-          lastHighlightedElRef.current.classList.remove(lastHighlightedClassRef.current)
-          lastHighlightedElRef.current.removeAttribute('data-abs-epub3-active')
-        } catch {
-          // Element may be from an unloaded iframe
-        }
-        lastHighlightedElRef.current = null
-      }
-
-      if (!fragmentId) return
-
-      // Search currently loaded iframe documents for the fragment element
-      let targetEl: Element | null = null
-      for (const doc of contentDocsRef.current) {
-        try {
-          const found = doc.getElementById(fragmentId)
-          if (found) {
-            targetEl = found
-            break
-          }
-        } catch {
-          // ignore detached doc
-        }
-      }
-
-      if (targetEl) {
-        if (highlightEnabled) {
-          targetEl.classList.add(activeClass)
-          targetEl.setAttribute('data-abs-epub3-active', 'true')
-          lastHighlightedElRef.current = targetEl
-          lastHighlightedClassRef.current = activeClass
-        }
-        if (autoFollow) {
-          try {
-            targetEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' })
-          } catch {
-            // ignore scroll error
-          }
-        }
+      if (!fragmentId) {
+        pendingHighlightRef.current = null
         return
       }
-
-      // Fragment not currently in loaded iframe — navigate only when autoFollow is enabled
-      if (autoFollow) {
-        const targetHref = `${textHref}#${fragmentId}`
-        if (lastNavigatedHrefRef.current !== textHref && isReadyRef.current) {
-          lastNavigatedHrefRef.current = textHref
-          void viewRef.current?.goTo(targetHref)
-        }
+      const nextPending: PendingCueHighlight = {
+        textHref,
+        fragmentId,
+        activeClass,
+        highlightEnabled: options?.highlightEnabled !== false,
+        autoFollow: options?.autoFollow !== false
       }
+      pendingHighlightRef.current = nextPending
+      applyHighlightToLiveDocs(nextPending, true)
     }
   }))
 
@@ -355,11 +460,34 @@ const FoliateView = forwardRef<FoliateViewHandle, FoliateViewProps>(function Fol
     [ebookFormat, flushProgress, notifyComicPageFromRelocate]
   )
 
+  const settingsRef = useRef(settings)
+  settingsRef.current = settings
+
   useEffect(() => {
     const view = viewRef.current
     if (!view) return
     applyEreaderSettingsToView(view, settings, ebookFormat)
-  }, [ebookFormat, settings])
+    if (readAlong) {
+      const css = buildReadAlongHighlightCss(settings)
+      for (const doc of contentDocsRef.current.keys()) {
+        try {
+          if (!doc.defaultView || !doc.isConnected) {
+            contentDocsRef.current.delete(doc)
+            continue
+          }
+          let style = doc.getElementById('abs-epub3-highlight-style')
+          if (!style) {
+            style = doc.createElement('style')
+            style.id = 'abs-epub3-highlight-style'
+            doc.head?.appendChild(style)
+          }
+          style.textContent = css
+        } catch {
+          // ignore detached doc
+        }
+      }
+    }
+  }, [ebookFormat, readAlong, settings])
 
   useEffect(() => {
     const container = containerRef.current
@@ -376,6 +504,7 @@ const FoliateView = forwardRef<FoliateViewHandle, FoliateViewProps>(function Fol
     let handleKeydown: ((event: KeyboardEvent) => void) | undefined
     let handleWheelZoom: ((event: WheelEvent) => void) | undefined
     const contentDocs = new Set<Document>()
+    const clickHandlers = new Map<Document, (ev: MouseEvent) => void>()
     const currentContentDocs = contentDocsRef.current
     const zoomCtrl = zoomCtrlRef.current
     let loadingDelayTimer: ReturnType<typeof setTimeout> | undefined
@@ -416,11 +545,16 @@ const FoliateView = forwardRef<FoliateViewHandle, FoliateViewProps>(function Fol
 
         // Foliate renders sections in iframes so listener needs to be added to each
         handleKeydown = (event: KeyboardEvent) => {
+          const target = event.target as HTMLElement | null
+          const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
           if (event.key === 'Escape') {
             event.preventDefault()
             onCloseRef.current?.()
-          } else if (!isReadyRef.current) {
+          } else if (!isReadyRef.current || isInput) {
             return
+          } else if (readAlong && event.code === 'Space') {
+            event.preventDefault()
+            onTogglePlayPauseRef.current?.()
           } else if (event.key === 'ArrowLeft') {
             event.preventDefault()
             void view.goLeft()
@@ -455,20 +589,24 @@ const FoliateView = forwardRef<FoliateViewHandle, FoliateViewProps>(function Fol
           if (img && !img.naturalWidth) img.addEventListener('load', syncPageSize, { once: true })
           if (handleKeydown) doc.addEventListener('keydown', handleKeydown)
           if (handleWheelZoom) doc.addEventListener('wheel', handleWheelZoom, { passive: false, capture: true })
+          const sectionHref = typeof index === 'number' ? (view.book?.sections?.[index]?.id ?? '') : ''
           if (readAlong) {
             // Inject spoken-text highlight style into each loaded iframe document
-            if (!doc.getElementById('abs-epub3-highlight-style')) {
-              const style = doc.createElement('style')
+            let style = doc.getElementById('abs-epub3-highlight-style')
+            if (!style) {
+              style = doc.createElement('style')
               style.id = 'abs-epub3-highlight-style'
-              style.textContent = `[data-abs-epub3-active="true"] { background-color: rgba(250, 204, 21, 0.32) !important; border-radius: 3px; transition: background-color 120ms ease; }`
               doc.head?.appendChild(style)
             }
-            const sectionHref =
-              typeof index === 'number' ? ((view.book as { sections?: Array<{ id?: string }> } | undefined)?.sections?.[index]?.id ?? '') : ''
-            doc.addEventListener('click', (ev: MouseEvent) => {
+            style.textContent = buildReadAlongHighlightCss(settingsRef.current)
+
+            const onDocClick = (ev: MouseEvent) => {
+              onDismissPopoversRef.current?.()
+              if (ev.detail >= 2) return
               const selection = doc.getSelection?.()
               if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) return
               let node = ev.target as Element | null
+              if (node?.closest?.('a[href]')) return
               while (node && node !== doc.body) {
                 if (node.id) {
                   onFragmentClickRef.current?.(sectionHref, node.id)
@@ -476,10 +614,18 @@ const FoliateView = forwardRef<FoliateViewHandle, FoliateViewProps>(function Fol
                 }
                 node = node.parentElement
               }
-            })
+            }
+            doc.addEventListener('click', onDocClick)
+            clickHandlers.set(doc, onDocClick)
           }
           contentDocs.add(doc)
-          currentContentDocs.add(doc)
+          currentContentDocs.set(doc, sectionHref)
+
+          // Re-apply any pending cue highlight as soon as the new chapter iframe finishes loading!
+          if (readAlong && pendingHighlightRef.current) {
+            const pending = pendingHighlightRef.current
+            requestAnimationFrame(() => applyHighlightToLiveDocs(pending, false))
+          }
         }
 
         view.addEventListener('load', onLoad)
@@ -598,16 +744,20 @@ const FoliateView = forwardRef<FoliateViewHandle, FoliateViewProps>(function Fol
       removeDocumentKeydownListener?.()
       removeEpubSecurity?.()
       removeWheelListeners?.()
-      if (handleKeydown || handleWheelZoom) {
+      if (handleKeydown || handleWheelZoom || clickHandlers.size > 0) {
         for (const doc of contentDocs) {
           if (handleKeydown) doc.removeEventListener('keydown', handleKeydown)
           if (handleWheelZoom) doc.removeEventListener('wheel', handleWheelZoom, { capture: true })
+          const onDocClick = clickHandlers.get(doc)
+          if (onDocClick) doc.removeEventListener('click', onDocClick)
         }
       }
+      clickHandlers.clear()
       contentDocs.clear()
       currentContentDocs.clear()
       lastHighlightedElRef.current = null
-      lastNavigatedHrefRef.current = null
+      pendingHighlightRef.current = null
+      isNavigatingRef.current = false
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current)
         debounceTimerRef.current = null

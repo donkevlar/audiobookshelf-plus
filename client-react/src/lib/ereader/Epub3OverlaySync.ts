@@ -35,6 +35,11 @@ export interface Epub3ChapterMapEntry {
 
 export interface Epub3Manifest {
   hasMediaOverlays?: boolean
+  hasEmbeddedAudio?: boolean
+  hasAudiobookAudio?: boolean
+  audiobookDuration?: number
+  audiobookChapters?: Array<{ id?: number; title?: string; start: number; end: number }>
+  syncMode?: 'auto' | 'embedded' | 'audiobook'
   cues?: Epub3Cue[]
   audioTracks?: Epub3AudioTrack[]
   chapters?: Epub3Chapter[]

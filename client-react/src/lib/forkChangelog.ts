@@ -8,6 +8,25 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases: ReleaseInfo[] = [
   {
+    name: 'v3.0.0+absplus.4',
+    version: '3.0.0+absplus.4',
+    total: 30000,
+    major: 3,
+    minor: 0,
+    patch: 0,
+    preRelease: null,
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-23T04:15:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/releases/tag/v3.0.0+absplus.4',
+    changelog: `### Added
+- **Read-Along Highlight Color & Settings:** Added Highlight Color swatches (\`Yellow\`, \`Blue\`, \`Green\`, \`Orange\`, \`Underline\`), Highlight Spoken Text toggle, Chapter Track toggle, and customizable Speed Presets in E-Reader Settings.
+
+### Fixed
+- **Chapter-Change Highlight Reliability:** Re-applies pending spoken-text highlights on chapter iframe load, prunes detached chapter DOMs, resolves SMIL hrefs against spine sections, and syncs TOC chapter clicks with audio.
+- **Audio Source Switching & Progress Sync:** Wired \`Audiobook Audio\` mode to the global player, fixed cumulative Read-Along session & progress reporting, and added scrubber preview/commit + \`Space\` play/pause hotkey.`
+  },
+  {
     name: 'v3.0.0+absplus.3',
     version: '3.0.0+absplus.3',
     total: 30000,

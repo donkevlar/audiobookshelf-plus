@@ -74,3 +74,18 @@ export async function syncLocalPlaybackSessionAction(sessionPayload: Record<stri
     body: JSON.stringify(sessionPayload)
   })
 }
+
+export async function updateReadAlongProgressAction(
+  libraryItemId: string,
+  payload: {
+    duration?: number
+    currentTime?: number
+    progress?: number
+    isFinished?: boolean
+  }
+): Promise<unknown> {
+  return apiRequest<unknown>(`/api/me/progress/${encodeURIComponent(libraryItemId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  })
+}
