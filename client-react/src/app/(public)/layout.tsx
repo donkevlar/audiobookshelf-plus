@@ -1,8 +1,9 @@
+import { staticPageMetadata } from '@/lib/pageMetadata'
 import type { Metadata } from 'next'
 import '../../assets/globals.css'
 
-export const metadata: Metadata = {
-  title: 'audiobookshelf'
+export async function generateMetadata(): Promise<Metadata> {
+  return staticPageMetadata('TitleAudiobookshelf')
 }
 
 export default function PublicLayout({

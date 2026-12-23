@@ -8,6 +8,21 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases: ReleaseInfo[] = [
   {
+    name: 'v3.0.0+absplus.7',
+    version: '3.0.0+absplus.7',
+    total: 30000,
+    major: 3,
+    minor: 0,
+    patch: 0,
+    preRelease: null,
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-23T17:45:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/releases/tag/v3.0.0+absplus.7',
+    changelog: `### Fixed
+- **Branded Browser Tab Titles & Login Header:** Browser tabs now show the custom server name (\`Login - <Server Name>\`, \`<Page> - <Server Name>\`) and default to \`Login - abs-plus\` instead of \`Login - abs\`. The login page top-left header also displays your custom server title and logo.`
+  },
+  {
     name: 'v3.0.0+absplus.6',
     version: '3.0.0+absplus.6',
     total: 30000,

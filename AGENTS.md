@@ -7,10 +7,10 @@
   - `server/` — Express + Sequelize/SQLite backend (compiled to `dist-server/` via `tsc -p tsconfig.server.json`).
   - `client-react/` — Vendored React 19 / Next.js 16 web client (forked from `audiobookshelf/audiobookshelf-client-react` `v1.0.1` with all Audiobookshelf Plus UI modules). **This is the sole source of truth for the web UI** (do not edit legacy Vue `client/` paths or any old external `audiobookshelf-client-react` checkout). Built directly in `Dockerfile` Stage 0 (`pnpm build && pnpm assemble-runtime`).
 - **Sibling repo:** Mobile Android/Capacitor app fork at `c:\Users\kevin\audiobookshelf-app` (`donkevlar/audiobookshelf-plus-app`)
-- **Versioning scheme:** `<upstream-semver>+absplus.<fork-rev>` (SemVer 2.0.0 build metadata, currently `3.0.0+absplus.6`; formerly `+epub3.<fork-rev>`).
+- **Versioning scheme:** `<upstream-semver>+absplus.<fork-rev>` (SemVer 2.0.0 build metadata, currently `3.0.0+absplus.7`; formerly `+epub3.<fork-rev>`).
   - Preserves upstream DB migrations (`MigrationManager` extracts base SemVer) and mobile app version checks.
   - **Pre-release policy:** Until v3.0.0 parity is explicitly signed off by the user, all `v3.0.*` GitHub releases MUST remain marked as **Pre-release** (`.github/workflows/docker-publish-plus.yml` enforces `--prerelease` for `v3.0.*` tags).
-  - **ALWAYS bump `<fork-rev>` on every code change/release** before committing, pushing, and tagging (Docker tag replaces `+` with `-`, e.g., `3.0.0-absplus.6`).
+  - **ALWAYS bump `<fork-rev>` on every code change/release** before committing, pushing, and tagging (Docker tag replaces `+` with `-`, e.g., `3.0.0-absplus.7`).
   - When bumping the fork version, update all **5 places**:
     1. `package.json` (`version`)
     2. `package-lock.json` (`version` and `packages[""].version`)

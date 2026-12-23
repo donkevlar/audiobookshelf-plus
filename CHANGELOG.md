@@ -23,6 +23,19 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v3.0.0+absplus.7] — 2026-12-23 (Pre-release)
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v3.0.0` (last merged upstream commit: [`6ab988ea`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:3.0.0-absplus.7` (`donkevlar/audiobookshelf:3.0.0-absplus.7`)
+
+### Fixed
+- **Branded Browser Tab Titles & Login Header (`pageMetadata.ts`, `branding.ts`, `(blank)/layout.tsx`, `(public)/layout.tsx`, `en-us.json`):**
+  - Updated all default browser tab titles from `- abs` to `- abs-plus` (including `Login - abs-plus`).
+  - Resolved the server's custom branding title dynamically in `generateMetadata()` and `applyBranding()` so tabs display `Login - <Server Name>` (and `<Page> - <Server Name>`) when a custom server name is configured, falling back to `Login - abs-plus` by default.
+  - Updated the Login page top-left header to display the configured server branding title and custom logo instead of hardcoded `audiobookshelf`.
+
+---
+
 ## [v3.0.0+absplus.6] — 2026-12-23 (Pre-release)
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v3.0.0` (last merged upstream commit: [`6ab988ea`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))

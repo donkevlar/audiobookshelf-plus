@@ -29,6 +29,28 @@ export interface BrandingPreset {
 export const DEFAULT_PAGE_BG_IMAGE =
   'linear-gradient(to right bottom, #2e2e2e, #303030, #313131, #333333, #353535, #343434, #323232, #313131, #2c2c2c, #282828, #232323, #1f1f1f)'
 
+export const DEFAULT_BRAND_TITLE_SUFFIX = 'abs-plus'
+
+export function resolveBrandTitleSuffix(brandingTitle?: string | null): string {
+  const trimmed = typeof brandingTitle === 'string' ? brandingTitle.trim() : ''
+  if (!trimmed || trimmed.toLowerCase() === 'audiobookshelf plus' || trimmed.toLowerCase() === 'audiobookshelf') {
+    return DEFAULT_BRAND_TITLE_SUFFIX
+  }
+  return trimmed
+}
+
+export function formatBrandedPageTitle(rawTitle: string, brandingTitle?: string | null): string {
+  const suffix = resolveBrandTitleSuffix(brandingTitle)
+  const trimmed = (rawTitle || '').trim()
+  if (!trimmed || /^(?:audiobookshelf(?:\s+plus)?|abs(?:-plus)?)$/i.test(trimmed)) {
+    return suffix
+  }
+  if (/ - abs(?:-plus)?$/i.test(trimmed)) {
+    return trimmed.replace(/ - abs(?:-plus)?$/i, ` - ${suffix}`)
+  }
+  return trimmed
+}
+
 export const DEFAULT_BRANDING: BrandingConfig = {
   title: 'Audiobookshelf Plus', // i18n-ignore
   subtitle: null,
@@ -533,10 +555,18 @@ export function applyBranding(
     root.style.setProperty('--tc-button-selected-bg', palette.black200)
   }
 
-  // Update browser document title
-  if (merged.title) {
-    document.title = merged.title
+  // Update browser document title while preserving page prefixes (e.g. "Login - <Server>")
+  const nextSuffix = resolveBrandTitleSuffix(merged.title)
+  const prevSuffix = root.dataset.brandTitleSuffix || ''
+  const currentTitle = (document.title || '').trim()
+  if (!currentTitle || /^(?:audiobookshelf(?:\s+plus)?|abs(?:-plus)?)$/i.test(currentTitle) || (prevSuffix && currentTitle === prevSuffix)) {
+    document.title = nextSuffix
+  } else if (/ - abs(?:-plus)?$/i.test(currentTitle)) {
+    document.title = currentTitle.replace(/ - abs(?:-plus)?$/i, ` - ${nextSuffix}`)
+  } else if (prevSuffix && currentTitle.endsWith(` - ${prevSuffix}`)) {
+    document.title = `${currentTitle.slice(0, -prevSuffix.length)}${nextSuffix}`
   }
+  root.dataset.brandTitleSuffix = nextSuffix
 
   // Update theme-color meta tag
   const palette = resolvePalette(merged)
