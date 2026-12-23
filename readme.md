@@ -19,7 +19,7 @@
 **Audiobookshelf Plus** is an enhanced, drop-in fork of [Audiobookshelf](https://github.com/advplyr/audiobookshelf) (currently based on `v3.0.0`, versioned as `<upstream>+absplus.<rev>`) — a self-hosted audiobook and podcast server — built for power users and families who want **EPUB3 Read-Along**, **Multi-Profile Switching & Parental Controls**, **Smart Collections**, **Audible & Personal 5-Star Ratings**, **native Discord rich notification cards**, **custom branding & themes**, **customizable home shelves**, and **optimized audiobook streaming & SQLite performance**, while remaining 100% compatible with existing Audiobookshelf libraries, third-party integrations, and both upstream and Plus Android apps.
 
 > [!NOTE]
-> In Audiobookshelf v3, the web client is a separate React/Next.js application ([audiobookshelf-client-react](https://github.com/audiobookshelf/audiobookshelf-client-react)) fetched at build time via `npm run fetch-client`.
+> In Audiobookshelf Plus v3, the customized React/Next.js web client (forked from [audiobookshelf-client-react](https://github.com/audiobookshelf/audiobookshelf-client-react) with all Audiobookshelf Plus UI features and custom branding) is vendored directly in `client-react/` and built automatically inside Docker & GitHub Actions releases. *(While v3.0 feature parity is being finalized, `v3.0.x` builds are published as GitHub Pre-releases.)*
 
 > [!NOTE]
 > **AI-Assisted Development Notice:** The additional features, UI enhancements, tests, and optimizations introduced in this **Audiobookshelf Plus** fork were developed with the assistance of AI coding tools and reviewed/tested by the maintainer. Core server and client architecture remains based on upstream [Audiobookshelf](https://github.com/advplyr/audiobookshelf).
@@ -29,9 +29,9 @@
 ## ✨ What's New in Audiobookshelf Plus
 
 - **EPUB3 Read-Along (SMIL 3.0 Media Overlays)**
-  - Dedicated per-library EPUB3 folders with automatic matching to existing audiobooks (plus a manual link & audio-offset sync modal)
-  - Fast `?lite=1` audio-stripped EPUB streaming, HTTP 206 Range streaming for embedded audio, spoken-text highlighting, passage highlights, click-to-seek vs. drag-to-highlight detection with **Play from here**, chapter picker, and speed presets
-  - **Read-Along Library Filter** (`filter=read-along`), automatic **Read-along Books** home shelf, and **Read-Along Playback Sessions & Stats** (synced via standard `POST /api/session/local` so total listening time flows into all existing stats and third-party integrations, alongside dedicated **Minutes Read-Along** and **Read-Along Books** stats)
+  - Dedicated per-library EPUB3 folders **plus** co-located `readalong/` (or `read-along/`, `readaloud/`, `epub3/`) subfolder auto-detection inside audiobook folders, OPF identifier matching (`audible:`, `asin:`, `urn:isbn:`), and manual link & audio-offset sync modals
+  - Fast `?lite=1` audio-stripped EPUB streaming, HTTP 206 Range streaming for embedded audio, spoken-text highlighting with customizable **Highlight Colors** (`Yellow`, `Blue`, `Green`, `Orange`, `Underline`), **Auto-Follow Text**, **Chapter Track** timeline & chapter picker, **EPUB3 Audio / Audiobook Audio** source switching, click-to-seek, and customizable speed presets
+  - Top-left **Read-Along** cover badges on bookshelf cards, **Read-Along Library Filter**, automatic **Read-along Books** home shelf, and **Read-Along Playback Sessions & Stats** (synced via standard `POST /api/session/local` so total listening time flows into all existing stats and third-party integrations)
   - Per-user **EPUB3 Read-Along** permission (`epub3ReadAlong`) configurable by admins
   - Full respect for **Audiobooks Only** library mode (linked Read-Along without importing unmatched standalone EPUB3s)
 - **Netflix-Style Multi-Profile Switching**
@@ -151,18 +151,27 @@ Everything from upstream Audiobookshelf is preserved:
 
 ## 🛠️ Building & Running from Source (v3)
 
-Requires **Node.js 24** and **FFmpeg**. In v3, the web client lives in [audiobookshelf-client-react](https://github.com/audiobookshelf/audiobookshelf-client-react) and must be fetched (or pointed to via `REACT_CLIENT_PATH` / `ReactClientPath` in `dev.js`) before starting the server:
+Requires **Node.js 24**, **pnpm 12**, and **FFmpeg**. The customized Audiobookshelf Plus React/Next.js web client lives in `client-react/`:
 
 ```sh
+# 1. Install & build the server
 npm ci
-npm run fetch-client
 npm run build:server
 npm test
+
+# 2. Install & build the bundled React web client
+cd client-react
+pnpm install --frozen-lockfile
+pnpm build
+pnpm assemble-runtime
+cd ..
+
+# 3. Run the server pointed at the assembled client runtime
+REACT_CLIENT_PATH=./client-react/dist/client-react npm start
 ```
 
-- `npm run fetch-client` downloads the React client runtime pinned by `clientReactRelease` in `package.json` into `client-react` (override with `CLIENT_REACT_REPOSITORY` / `CLIENT_REACT_RELEASE`).
-- Run `npm run dev` to compile and start the server in development mode (uses `client-react` by default, or point `ReactClientPath` in `dev.js` at a local clone of `audiobookshelf-client-react` for hot reload).
-- Outside of development, set the `REACT_CLIENT_PATH` environment variable to the extracted client runtime directory.
+- In Docker (`Dockerfile` Stage 0), `client-react/` is automatically installed, built, assembled, and configured with the default `/audiobookshelf` base path.
+- For development, run `npm run dev` (or point `ReactClientPath` in `dev.js` at `./client-react`).
 
 ---
 
