@@ -1095,7 +1095,20 @@ export default function EreaderOverlay({
 
               <button
                 type="button"
-                onClick={() => setAutoFollowEnabled((v) => !v)}
+                onClick={() => {
+                  setAutoFollowEnabled((prev) => {
+                    const next = !prev
+                    if (next && overlaySync && activeCueRef.current) {
+                      foliateRef.current?.highlightReadAlongFragment(
+                        activeCueRef.current.textHref,
+                        activeCueRef.current.fragmentId,
+                        overlaySync.activeClass,
+                        { highlightEnabled: highlightSpokenEnabled, autoFollow: true }
+                      )
+                    }
+                    return next
+                  })
+                }}
                 className={`flex items-center gap-1 rounded border px-2 py-1 transition-colors ${
                   autoFollowEnabled
                     ? 'border-sky-400/70 bg-sky-500/25 font-medium text-sky-200'

@@ -8,6 +8,21 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases: ReleaseInfo[] = [
   {
+    name: 'v3.0.0+absplus.8',
+    version: '3.0.0+absplus.8',
+    total: 30000,
+    major: 3,
+    minor: 0,
+    patch: 0,
+    preRelease: null,
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-23T18:15:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/releases/tag/v3.0.0+absplus.8',
+    changelog: `### Fixed
+- **EPUB3 Read-Along Auto-Page-Turn:** Fixed \`Auto-Follow Text\` failing to turn pages within a chapter when spoken text advances onto the next page (uses Foliate paginator's exact scroll window and \`scrollToAnchor()\`), and snaps immediately when resuming or re-enabling Auto-Follow.`
+  },
+  {
     name: 'v3.0.0+absplus.7',
     version: '3.0.0+absplus.7',
     total: 30000,

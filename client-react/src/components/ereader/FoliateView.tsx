@@ -1,7 +1,7 @@
 'use client'
 
 import { updateEbookProgressAction } from '@/app/actions/ebookActions'
-import type { FoliateRelocateDetail, FoliateSearchSection, FoliateViewElement } from '@/components/ereader/foliate'
+import type { FoliateRelocateDetail, FoliateRendererElement, FoliateSearchSection, FoliateViewElement } from '@/components/ereader/foliate'
 import {
   downloadComicPageImage,
   getComicPageFilename,
@@ -53,6 +53,66 @@ function resolveSpineHref(view: FoliateViewElement | null, textHref: string): st
     if (normSec.slice(normSec.lastIndexOf('/') + 1) === targetBase) return sec.id
   }
   return textHref
+}
+
+/**
+ * Determine whether `targetEl` inside a foliate chapter iframe is currently
+ * visible on the active page/viewport.
+ *
+ * Foliate's `<foliate-paginator>` renders an entire chapter into a single
+ * multi-column iframe whose `window.innerWidth` spans ALL pages in the chapter,
+ * so checking `rect.left < win.innerWidth` always returns true. Instead, check
+ * against `renderer`'s exact visible scroll window (`start - size .. end - size`
+ * in paginated mode, `start .. end` in scrolled mode), with a screen-space
+ * `frameElement` fallback for non-paginator renderers.
+ */
+function isElementVisibleInRenderer(
+  targetEl: Element,
+  renderer: FoliateRendererElement | null | undefined,
+  containerEl: HTMLElement | null
+): boolean {
+  const clientRects = Array.from(targetEl.getClientRects()).filter((r) => r.width > 0 && r.height > 0)
+  const rect = clientRects[0] || targetEl.getBoundingClientRect()
+  if (rect.width <= 0 && rect.height <= 0) return false
+
+  const start = renderer?.start
+  const end = renderer?.end
+  const size = renderer?.size
+  if (typeof start === 'number' && typeof end === 'number' && typeof size === 'number' && size > 0) {
+    if (renderer?.scrolled) {
+      return rect.bottom > start + 8 && rect.top < end - 8
+    }
+    const visibleStart = start - size
+    const visibleEnd = end - size
+    if (renderer?.bookDir === 'rtl' && typeof renderer?.pages === 'number' && renderer.pages > 0) {
+      const pxSize = renderer.pages * size
+      const mappedLeft = pxSize - rect.right
+      const mappedRight = pxSize - rect.left
+      return mappedRight > visibleStart + 2 && mappedLeft < visibleEnd - 2
+    }
+    return rect.right > visibleStart + 2 && rect.left < visibleEnd - 2
+  }
+
+  const win = targetEl.ownerDocument?.defaultView
+  const frame = win?.frameElement as HTMLElement | null
+  if (frame && containerEl) {
+    const frameRect = frame.getBoundingClientRect()
+    const containerRect = containerEl.getBoundingClientRect()
+    const screenLeft = frameRect.left + rect.left
+    const screenRight = frameRect.left + rect.right
+    const screenTop = frameRect.top + rect.top
+    const screenBottom = frameRect.top + rect.bottom
+    return (
+      screenRight > containerRect.left + 2 &&
+      screenLeft < containerRect.right - 2 &&
+      screenBottom > containerRect.top + 2 &&
+      screenTop < containerRect.bottom - 2
+    )
+  }
+
+  const vw = win?.innerWidth || 0
+  const vh = win?.innerHeight || 0
+  return rect.right > 0 && rect.left < vw && rect.bottom > 0 && rect.top < vh
 }
 
 const PROGRESS_DEBOUNCE_MS = 2000
@@ -275,15 +335,15 @@ const FoliateView = forwardRef<FoliateViewHandle, FoliateViewProps>(function Fol
 
       if (pending.autoFollow && allowNavigate && isReadyRef.current) {
         try {
-          const rect = targetEl.getBoundingClientRect()
-          const win = targetEl.ownerDocument?.defaultView
-          const vw = win?.innerWidth || 0
-          const vh = win?.innerHeight || 0
-          const isVisible = rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.left < vw && rect.bottom > 0 && rect.top < vh
+          const renderer = viewRef.current?.renderer
+          const isVisible = isElementVisibleInRenderer(targetEl, renderer, containerRef.current)
           if (!isVisible && !isNavigatingRef.current) {
-            const resolvedHref = resolveSpineHref(viewRef.current, pending.textHref)
             isNavigatingRef.current = true
-            void Promise.resolve(viewRef.current?.goTo(`${resolvedHref}#${pending.fragmentId}`)).finally(() => {
+            const navPromise =
+              typeof renderer?.scrollToAnchor === 'function'
+                ? renderer.scrollToAnchor(targetEl)
+                : viewRef.current?.goTo(`${resolveSpineHref(viewRef.current, pending.textHref)}#${pending.fragmentId}`)
+            void Promise.resolve(navPromise).finally(() => {
               isNavigatingRef.current = false
               const latest = pendingHighlightRef.current
               if (latest) {
@@ -725,6 +785,10 @@ const FoliateView = forwardRef<FoliateViewHandle, FoliateViewProps>(function Fol
 
         applyEreaderSettingsToView(view, settings, ebookFormat)
         isReadyRef.current = true
+        if (readAlong && pendingHighlightRef.current) {
+          const pending = pendingHighlightRef.current
+          requestAnimationFrame(() => applyHighlightToLiveDocs(pending, true))
+        }
       } catch (error) {
         console.error('Failed to initialize foliate reader', error)
         onErrorRef.current?.()

@@ -29,6 +29,13 @@ export interface FoliateBook {
 export interface FoliateRendererElement extends HTMLElement {
   setStyles?: (styles: string | [string, string]) => void
   getContents?: () => Array<{ doc?: Document | null; index?: number }>
+  scrollToAnchor?: (anchor: Element | Range | number, select?: boolean) => Promise<void>
+  start?: number
+  end?: number
+  size?: number
+  pages?: number
+  scrolled?: boolean
+  bookDir?: string
 }
 
 export interface FoliateSearchExcerpt {

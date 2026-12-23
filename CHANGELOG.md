@@ -23,6 +23,19 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v3.0.0+absplus.8] — 2026-12-23 (Pre-release)
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v3.0.0` (last merged upstream commit: [`6ab988ea`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:3.0.0-absplus.8` (`donkevlar/audiobookshelf:3.0.0-absplus.8`)
+
+### Fixed
+- **EPUB3 Read-Along Auto-Page-Turn (`FoliateView.tsx`, `EreaderOverlay.tsx`):**
+  - Fixed Read-Along `Auto-Follow Text` not turning pages within the same chapter when spoken text advances past the current page. Foliate's `<foliate-paginator>` renders an entire chapter into a single multi-column iframe whose `window.innerWidth` spans all pages in the chapter, causing the previous `rect.left < win.innerWidth` check to always treat off-page cues as visible.
+  - Replaced the visibility check with `foliate-paginator`'s exact scroll window (`renderer.start - renderer.size .. renderer.end - renderer.size` in paginated mode, `renderer.start .. renderer.end` in scrolled mode, RTL-aware) and switched intra-chapter page turns to `renderer.scrollToAnchor(targetEl)`.
+  - Also re-applies queued Read-Along navigation as soon as the reader becomes ready on open, and snaps immediately to the spoken cue when toggling `Auto-Follow Text` back on.
+
+---
+
 ## [v3.0.0+absplus.7] — 2026-12-23 (Pre-release)
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v3.0.0` (last merged upstream commit: [`6ab988ea`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))
