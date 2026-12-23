@@ -23,6 +23,18 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v3.0.0+absplus.5] — 2026-12-22 (Pre-release)
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v3.0.0` (last merged upstream commit: [`6ab988ea`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:3.0.0-absplus.5` (`donkevlar/audiobookshelf:3.0.0-absplus.5`)
+
+### Fixed
+- **Update Indicator & Version Wrapping (`client-react/src/lib/version.ts`, `VersionFooter.tsx`):**
+  - Restricted the sidebar **Update** indicator to check `donkevlar/audiobookshelf-plus` releases only (comparing both `major.minor.patch` and `+absplus.<rev>`), so upstream `advplyr/audiobookshelf` releases no longer trigger false update prompts.
+  - Wrapped the version label cleanly across two lines (`v3.0.0` + `+absplus.5`) in the compact sidebar footer so it is no longer clipped horizontally.
+
+---
+
 ## [v3.0.0+absplus.4] — 2026-12-22 (Pre-release)
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v3.0.0` (last merged upstream commit: [`6ab988ea`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))

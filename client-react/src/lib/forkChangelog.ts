@@ -8,6 +8,21 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases: ReleaseInfo[] = [
   {
+    name: 'v3.0.0+absplus.5',
+    version: '3.0.0+absplus.5',
+    total: 30000,
+    major: 3,
+    minor: 0,
+    patch: 0,
+    preRelease: null,
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-23T04:35:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/releases/tag/v3.0.0+absplus.5',
+    changelog: `### Fixed
+- **Update Check & Sidebar Version Wrapping:** The **Update** badge now checks \`donkevlar/audiobookshelf-plus\` releases only (never upstream \`advplyr/audiobookshelf\`), and the sidebar version wraps cleanly onto two lines (\`v3.0.0\` / \`+absplus.5\`) so it never clips.`
+  },
+  {
     name: 'v3.0.0+absplus.4',
     version: '3.0.0+absplus.4',
     total: 30000,

@@ -19,15 +19,18 @@ export default function VersionFooter({ serverVersion, installSource, variant = 
 
   const hasUpdate = !!versionData?.hasUpdate
   const githubTagUrl = versionData?.githubTagUrl
+  const plusIdx = serverVersion.indexOf('+')
+  const baseVer = plusIdx >= 0 ? serverVersion.slice(0, plusIdx) : serverVersion
+  const forkMeta = plusIdx >= 0 ? serverVersion.slice(plusIdx) : null
 
   if (variant === 'row') {
     return (
       <>
         <div className="w-full">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
             <button
               type="button"
-              className="text-foreground-muted hover:text-foreground font-mono text-xs underline"
+              className="text-foreground-muted hover:text-foreground text-start font-mono text-xs break-all underline"
               onClick={() => setShowChangelogModal(true)}
             >
               v{serverVersion}
@@ -35,7 +38,7 @@ export default function VersionFooter({ serverVersion, installSource, variant = 
             <p className="text-xxs text-foreground-subdued text-center italic">{installSource} react</p> {/* i18n-ignore */}
           </div>
           {hasUpdate && githubTagUrl ? (
-            <a href={githubTagUrl} target="_blank" rel="noopener noreferrer" className="text-warning link-underline text-xs">
+            <a href={githubTagUrl} target="_blank" rel="noopener noreferrer" className="text-warning link-underline text-xs break-words">
               {t('LabelLatestVersionWithValue', { 0: versionData.latestVersion })}
             </a>
           ) : null}
@@ -50,10 +53,13 @@ export default function VersionFooter({ serverVersion, installSource, variant = 
     <>
       <button
         type="button"
-        className={mergeClasses('text-foreground-muted hover:text-foreground mb-1 w-full text-center font-mono text-xs leading-3 underline')}
+        className={mergeClasses(
+          'text-foreground-muted hover:text-foreground mb-1 w-full px-1 text-center font-mono text-xs leading-tight break-words underline'
+        )}
         onClick={() => setShowChangelogModal(true)}
       >
-        v{serverVersion}
+        <span className="block">v{baseVer}</span>
+        {forkMeta ? <span className="block text-[10px] leading-tight">{forkMeta}</span> : null}
       </button>
       {hasUpdate && githubTagUrl ? (
         <a href={githubTagUrl} target="_blank" rel="noopener noreferrer" className="text-warning link-underline text-xxs block text-center leading-3">
