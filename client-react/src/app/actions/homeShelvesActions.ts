@@ -34,8 +34,8 @@ export async function updateUserHomeShelvesAction(
 }
 
 export async function updateUserBrandingAction(payload: {
-  brandingColorScheme: string | null
-  brandingCustomColors: BrandingCustomColors | null
+  colorScheme: string | null
+  customColors: BrandingCustomColors | null
 }): Promise<{ user?: User }> {
   const res = await apiRequest<{ user?: User }>('/api/me/branding', {
     method: 'PATCH',

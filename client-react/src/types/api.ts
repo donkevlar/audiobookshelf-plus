@@ -91,9 +91,21 @@ export interface Epub3File {
   path?: string
   relPath?: string
   filename?: string
+  metadata?: {
+    path?: string
+    relPath?: string
+    filename?: string
+    size?: number
+    mtimeMs?: number
+  }
   size?: number
   duration?: number
+  isEpub3?: boolean
   hasMediaOverlays?: boolean
+  hasEmbeddedAudio?: boolean
+  isColocated?: boolean
+  syncMode?: 'auto' | 'embedded' | 'audiobook'
+  audioOffset?: number
   numTracks?: number
   numChapters?: number
   numCues?: number
@@ -102,6 +114,7 @@ export interface Epub3File {
 }
 
 export interface Epub3SyncConfig {
+  syncMode?: 'auto' | 'embedded' | 'audiobook'
   audioOffset?: number
   audioSource?: 'embedded' | 'audiobook'
   chapterMap?: Array<{ smilSpineIndex: number; offset: number }>
@@ -185,11 +198,15 @@ export interface SmartCollectionConfig {
 }
 
 export interface ParentalControls {
+  enabled?: boolean
+  isKidProfile?: boolean
   allowedCollectionIds?: string[]
   allowedGenres?: string[]
   blockedGenres?: string[]
   allowedTags?: string[]
   blockedTags?: string[]
+  allowedItemIds?: string[]
+  blockedItemIds?: string[]
   requirePinToSwitchOut?: boolean
 }
 
@@ -379,6 +396,7 @@ export interface UserAccountPayload {
   password?: string
   type: 'admin' | 'user' | 'guest'
   isActive: boolean
+  isLocked?: boolean
   permissions: UserPermissions
   librariesAccessible: string[]
   itemTagsSelected: string[]
@@ -386,6 +404,7 @@ export interface UserAccountPayload {
   parentalControls?: ParentalControls | null
   requirePinOnSwitch?: boolean
   profilePin?: string | null
+  clearProfilePin?: boolean
 }
 
 export interface CreateUserResponse {
@@ -1205,6 +1224,8 @@ export interface Notification {
   bodyTemplate: string
   type: string | null
   deliveryType?: 'apprise' | 'discord' | 'webhook' | null
+  embedColor?: string | null
+  coverStyle?: 'image' | 'thumbnail' | 'none' | null
   enabled: boolean
   lastFiredAt: number | null
   lastAttemptFailed: boolean
@@ -1245,6 +1266,8 @@ export interface NotificationFormPayload {
   enabled: boolean
   type?: string | null
   deliveryType?: 'apprise' | 'discord' | 'webhook' | null
+  embedColor?: string | null
+  coverStyle?: 'image' | 'thumbnail' | 'none' | null
 }
 
 export type NotificationUpdatePayload = Partial<NotificationFormPayload>

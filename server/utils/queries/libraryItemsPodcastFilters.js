@@ -661,9 +661,9 @@ module.exports = {
       replacements.filterGenres = filter.genres
       if (filter.genresMatch === 'all') {
         replacements.filterGenresCount = filter.genres.length
-        podcastWhere.push(Sequelize.literal(`(SELECT count(DISTINCT json_each.value) FROM json_each(podcast.genres) WHERE json_valid(podcast.genres) AND json_each.value IN (:filterGenres)) = :filterGenresCount`))
+        podcastWhere.push(Sequelize.literal(`(COALESCE(json_valid(podcast.genres), 0) = 1 AND (SELECT count(DISTINCT json_each.value) FROM json_each(podcast.genres) WHERE json_each.value IN (:filterGenres)) = :filterGenresCount)`))
       } else {
-        podcastWhere.push(Sequelize.literal(`(SELECT count(*) FROM json_each(podcast.genres) WHERE json_valid(podcast.genres) AND json_each.value IN (:filterGenres)) >= 1`))
+        podcastWhere.push(Sequelize.literal(`(COALESCE(json_valid(podcast.genres), 0) = 1 AND EXISTS (SELECT 1 FROM json_each(podcast.genres) WHERE json_each.value IN (:filterGenres)))`))
       }
     }
 
@@ -671,9 +671,9 @@ module.exports = {
       replacements.filterTags = filter.tags
       if (filter.tagsMatch === 'all') {
         replacements.filterTagsCount = filter.tags.length
-        podcastWhere.push(Sequelize.literal(`(SELECT count(DISTINCT json_each.value) FROM json_each(podcast.tags) WHERE json_valid(podcast.tags) AND json_each.value IN (:filterTags)) = :filterTagsCount`))
+        podcastWhere.push(Sequelize.literal(`(COALESCE(json_valid(podcast.tags), 0) = 1 AND (SELECT count(DISTINCT json_each.value) FROM json_each(podcast.tags) WHERE json_each.value IN (:filterTags)) = :filterTagsCount)`))
       } else {
-        podcastWhere.push(Sequelize.literal(`(SELECT count(*) FROM json_each(podcast.tags) WHERE json_valid(podcast.tags) AND json_each.value IN (:filterTags)) >= 1`))
+        podcastWhere.push(Sequelize.literal(`(COALESCE(json_valid(podcast.tags), 0) = 1 AND EXISTS (SELECT 1 FROM json_each(podcast.tags) WHERE json_each.value IN (:filterTags)))`))
       }
     }
 

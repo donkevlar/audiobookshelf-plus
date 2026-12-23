@@ -2,9 +2,11 @@
 
 import Dropdown, { DropdownItem } from '@/components/ui/Dropdown'
 import { useLibrary } from '@/contexts/LibraryContext'
+import { useUser } from '@/contexts/UserContext'
 import { useIsMobile } from '@/hooks/useMediaQuery'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { filterDecode, filterEncode } from '@/lib/filterUtils'
+import { userCanAccessEpub3ReadAlong } from '@/lib/userPermissions'
 import { EntityType, User } from '@/types/api'
 import type { TranslationKey } from '@/types/translations'
 import { useCallback, useMemo } from 'react'
@@ -24,11 +26,14 @@ const FILTER_TYPE_MESSAGE_KEYS: Record<string, TranslationKey> = {
 
 export default function LibraryFilterSelect({ entityType = 'items', user }: LibraryFilterSelectProps) {
   const { filterBy, updateSetting, seriesFilterBy, library, filterData } = useLibrary()
+  const { serverSettings } = useUser()
   const t = useTypeSafeTranslations()
 
   const isSeries = entityType === 'series'
   const currentFilter = isSeries ? seriesFilterBy : filterBy
   const isBook = library?.mediaType === 'book'
+  const showAudibleRatings = serverSettings?.showAudibleRatings !== false
+  const canReadAlong = !user || userCanAccessEpub3ReadAlong(user)
   const isMobile = useIsMobile()
 
   /**
@@ -145,6 +150,29 @@ export default function LibraryFilterSelect({ entityType = 'items', user }: Libr
         }
       }
 
+      // Rating filters (personalRating, serverRating, audibleRating)
+      if (type === 'personalRating' || type === 'serverRating' || type === 'audibleRating') {
+        try {
+          const decodedValue = filterDecode(encodedValue)
+          const groupLabel =
+            type === 'personalRating'
+              ? t('LabelMyRating')
+              : type === 'serverRating'
+                ? t('LabelServerRating')
+                : t('LabelAudibleRating')
+          let valueLabel = decodedValue
+          if (decodedValue === 'rated') valueLabel = t('LabelRated')
+          else if (decodedValue === 'unrated') valueLabel = t('LabelUnrated')
+          else if (decodedValue === '4plus') valueLabel = '4+ ★'
+          else if (decodedValue === '3plus') valueLabel = '3+ ★'
+          else if (type === 'personalRating') valueLabel = `${decodedValue} ★`
+          else valueLabel = `${decodedValue}+ ★`
+          return `${groupLabel}: ${valueLabel}`
+        } catch {
+          return currentFilter
+        }
+      }
+
       // Decode dynamic filter values (for genres, tags, narrators, publishers, etc.)
       try {
         const decodedValue = filterDecode(encodedValue)
@@ -159,7 +187,7 @@ export default function LibraryFilterSelect({ entityType = 'items', user }: Libr
     // Simple filters
     const simpleLabels: Record<string, string> = {
       abridged: t('LabelAbridged'),
-      epub3: t('LabelReadAlong'),
+      'read-along': t('LabelReadAlong'),
       'feed-open': t('LabelRSSFeedOpen'),
       explicit: t('LabelExplicit'),
       'share-open': t('LabelShareOpen')
@@ -439,7 +467,56 @@ export default function LibraryFilterSelect({ entityType = 'items', user }: Libr
       })
 
       // Read-Along (EPUB3) simple filter
-      items.push({ text: t('LabelReadAlong'), value: 'epub3' })
+      if (canReadAlong) {
+        items.push({ text: t('LabelReadAlong'), value: 'read-along' })
+      }
+
+      // Personal Rating submenu
+      items.push({
+        text: t('LabelMyRating'),
+        value: 'personalRating',
+        subitems: [
+          { text: '5 ★', value: `personalRating.${filterEncode('5')}` }, // i18n-ignore
+          { text: '4 ★', value: `personalRating.${filterEncode('4')}` }, // i18n-ignore
+          { text: '3 ★', value: `personalRating.${filterEncode('3')}` }, // i18n-ignore
+          { text: '2 ★', value: `personalRating.${filterEncode('2')}` }, // i18n-ignore
+          { text: '1 ★', value: `personalRating.${filterEncode('1')}` }, // i18n-ignore
+          { text: '4+ ★', value: `personalRating.${filterEncode('4plus')}` }, // i18n-ignore
+          { text: '3+ ★', value: `personalRating.${filterEncode('3plus')}` }, // i18n-ignore
+          { text: t('LabelRated'), value: `personalRating.${filterEncode('rated')}` },
+          { text: t('LabelUnrated'), value: `personalRating.${filterEncode('unrated')}` }
+        ]
+      })
+
+      // Server Community Rating submenu
+      items.push({
+        text: t('LabelServerRating'),
+        value: 'serverRating',
+        subitems: [
+          { text: '4.5+ ★', value: `serverRating.${filterEncode('4.5')}` }, // i18n-ignore
+          { text: '4.0+ ★', value: `serverRating.${filterEncode('4')}` }, // i18n-ignore
+          { text: '3.5+ ★', value: `serverRating.${filterEncode('3.5')}` }, // i18n-ignore
+          { text: '3.0+ ★', value: `serverRating.${filterEncode('3')}` }, // i18n-ignore
+          { text: t('LabelRated'), value: `serverRating.${filterEncode('rated')}` },
+          { text: t('LabelUnrated'), value: `serverRating.${filterEncode('unrated')}` }
+        ]
+      })
+
+      // Audible Rating submenu
+      if (showAudibleRatings) {
+        items.push({
+          text: t('LabelAudibleRating'),
+          value: 'audibleRating',
+          subitems: [
+            { text: '4.5+ ★', value: `audibleRating.${filterEncode('4.5')}` }, // i18n-ignore
+            { text: '4.0+ ★', value: `audibleRating.${filterEncode('4')}` }, // i18n-ignore
+            { text: '3.5+ ★', value: `audibleRating.${filterEncode('3.5')}` }, // i18n-ignore
+            { text: '3.0+ ★', value: `audibleRating.${filterEncode('3')}` }, // i18n-ignore
+            { text: t('LabelRated'), value: `audibleRating.${filterEncode('rated')}` },
+            { text: t('LabelUnrated'), value: `audibleRating.${filterEncode('unrated')}` }
+          ]
+        })
+      }
 
       // Abridged (simple filter)
       items.push({ text: t('LabelAbridged'), value: 'abridged' })
@@ -463,7 +540,7 @@ export default function LibraryFilterSelect({ entityType = 'items', user }: Libr
     }
 
     return items
-  }, [t, filterData, isBook, isSeries, user, isMobile])
+  }, [t, filterData, isBook, isSeries, user, isMobile, canReadAlong, showAudibleRatings])
 
   const handleClear = useCallback(() => {
     updateSetting(isSeries ? 'seriesFilterBy' : 'filterBy', 'all')

@@ -23,6 +23,24 @@ import { getPlayerProgress, subscribePlayerProgress } from '@/lib/player/playerP
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
+function formatLocalYyyyMmDd(date: Date): string {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function generateSessionUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0
+    const v = c === 'x' ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
+}
+
 function formatDurationClock(seconds: number): string {
   const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0))
   const h = Math.floor(safe / 3600)
@@ -107,6 +125,8 @@ export default function EreaderOverlay({
   const totalListenedRef = useRef(0)
   const lastReportedListenedRef = useRef(0)
   const sessionStartRef = useRef<number>(Date.now())
+  const sessionIdRef = useRef<string>(generateSessionUuid())
+  const sessionDateRef = useRef<string>(formatLocalYyyyMmDd(new Date()))
   const seekSeqRef = useRef(0)
   const showSettingsRef = useRef(showSettings)
   const showTocRef = useRef(showToc)
@@ -139,6 +159,8 @@ export default function EreaderOverlay({
 
     let cancelled = false
     sessionStartRef.current = Date.now()
+    sessionIdRef.current = generateSessionUuid()
+    sessionDateRef.current = formatLocalYyyyMmDd(new Date())
     totalListenedRef.current = 0
     lastReportedListenedRef.current = 0
 
@@ -263,10 +285,19 @@ export default function EreaderOverlay({
 
   const reportReadAlongSession = useCallback(
     async (currentPos: number, forceProgress = false) => {
-      if (!readAlong || !overlaySync || isAudiobookActive) return
+      if (!readAlong || !keepProgress || !overlaySync || isAudiobookActive) return
       const delta = totalListenedRef.current - lastReportedListenedRef.current
       if (!forceProgress && delta < 2) return
       const duration = overlaySync.totalDuration || 0
+      const now = new Date()
+      const todayStr = formatLocalYyyyMmDd(now)
+      if (todayStr !== sessionDateRef.current) {
+        sessionDateRef.current = todayStr
+        sessionIdRef.current = generateSessionUuid()
+        sessionStartRef.current = Date.now()
+        totalListenedRef.current = 0
+        lastReportedListenedRef.current = 0
+      }
       const timeListening = Math.round(totalListenedRef.current)
       lastReportedListenedRef.current = totalListenedRef.current
       const progress = duration > 0 ? Math.max(0, Math.min(1, currentPos / duration)) : 0
@@ -274,17 +305,16 @@ export default function EreaderOverlay({
 
       try {
         if (timeListening >= 2) {
-          const now = new Date()
           await syncLocalPlaybackSessionAction({
-            id: `readalong-${libraryItemId}-${sessionStartRef.current}`,
+            id: sessionIdRef.current,
             libraryId: libraryId || '',
             libraryItemId,
             mediaType: 'book',
             displayTitle: title,
             duration,
-            playMethod: 3,
-            mediaPlayer: 'epub3-readalong',
-            date: now.toISOString().slice(0, 10),
+            playMethod: 0,
+            mediaPlayer: 'epub3-read-along',
+            date: todayStr,
             dayOfWeek: now.toLocaleDateString('en-US', { weekday: 'long' }),
             timeListening,
             startTime: savedCurrentTime ?? 0,
@@ -292,8 +322,7 @@ export default function EreaderOverlay({
             startedAt: sessionStartRef.current,
             updatedAt: Date.now()
           })
-        }
-        if (duration > 0) {
+        } else if (duration > 0 && forceProgress) {
           await updateReadAlongProgressAction(libraryItemId, {
             duration,
             currentTime: currentPos,
@@ -305,7 +334,7 @@ export default function EreaderOverlay({
         // Non-fatal
       }
     },
-    [isAudiobookActive, libraryId, libraryItemId, overlaySync, readAlong, savedCurrentTime, title]
+    [isAudiobookActive, keepProgress, libraryId, libraryItemId, overlaySync, readAlong, savedCurrentTime, title]
   )
 
   const seekToGlobalTime = useCallback(
@@ -1098,7 +1127,7 @@ export default function EreaderOverlay({
                     className="px-1 font-mono hover:text-yellow-300"
                     aria-label={t('ButtonSyncOffsetDecrease')}
                   >
-                    -0.5s
+                    {'-0.5s'}
                   </button>
                   <span className="font-mono opacity-80">{(audioOffsetMs / 1000).toFixed(1)}s</span>
                   <button
@@ -1107,7 +1136,7 @@ export default function EreaderOverlay({
                     className="px-1 font-mono hover:text-yellow-300"
                     aria-label={t('ButtonSyncOffsetIncrease')}
                   >
-                    +0.5s
+                    {'+0.5s'}
                   </button>
                 </div>
               )}

@@ -102,6 +102,32 @@ module.exports = {
   },
 
   /**
+   * Build SQLite WHERE predicate for `audibleRating` or `serverRating` library filters.
+   * Accepts an explicit `libraryItemAlias` so collapsed-series queries (`books->libraryItem`)
+   * and standard library queries (`libraryItem`) stay alias-safe.
+   *
+   * @param {'audibleRating' | 'serverRating'} filterGroup
+   * @param {string} filterValue
+   * @param {string} [libraryItemAlias='`libraryItem`']
+   * @returns {string | null}
+   */
+  buildRatingWhereSql(filterGroup, filterValue, libraryItemAlias = '`libraryItem`') {
+    const jsonKey = filterGroup === 'audibleRating' ? 'audibleRating' : 'serverRating'
+    const jsonPath = `$.${jsonKey}.averageRating`
+    if (filterValue === 'unrated') {
+      return `(${libraryItemAlias}.extraData IS NULL OR COALESCE(json_valid(${libraryItemAlias}.extraData), 0) = 0 OR json_extract(${libraryItemAlias}.extraData, '${jsonPath}') IS NULL)`
+    }
+    if (filterValue === 'rated') {
+      return `(COALESCE(json_valid(${libraryItemAlias}.extraData), 0) = 1 AND json_extract(${libraryItemAlias}.extraData, '${jsonPath}') IS NOT NULL)`
+    }
+    const minRating = parseFloat(filterValue)
+    if (!isNaN(minRating) && minRating > 0) {
+      return `(COALESCE(json_valid(${libraryItemAlias}.extraData), 0) = 1 AND CAST(json_extract(${libraryItemAlias}.extraData, '${jsonPath}') AS REAL) >= ${minRating})`
+    }
+    return null
+  },
+
+  /**
    * Get where options for Book model
    * @param {string} group
    * @param {[string]} value
@@ -603,35 +629,10 @@ module.exports = {
       libraryItemWhere['createdAt'] = {
         [Sequelize.Op.gte]: new Date(new Date() - 60 * 24 * 60 * 60 * 1000) // 60 days ago
       }
-    } else if (filterGroup === 'audibleRating') {
-      if (filterValue === 'unrated') {
-        libraryItemWhere[Sequelize.Op.and] = [
-          Sequelize.literal(`(libraryItem.extraData IS NULL OR COALESCE(json_valid(libraryItem.extraData), 0) = 0 OR json_extract(libraryItem.extraData, '$.audibleRating.averageRating') IS NULL)`)
-        ]
-      } else {
-        const minRating = parseFloat(filterValue)
-        if (!isNaN(minRating) && minRating > 0) {
-          libraryItemWhere[Sequelize.Op.and] = [
-            Sequelize.literal(`(COALESCE(json_valid(libraryItem.extraData), 0) = 1 AND CAST(json_extract(libraryItem.extraData, '$.audibleRating.averageRating') AS REAL) >= ${minRating})`)
-          ]
-        }
-      }
-    } else if (filterGroup === 'serverRating') {
-      if (filterValue === 'unrated') {
-        libraryItemWhere[Sequelize.Op.and] = [
-          Sequelize.literal(`(libraryItem.extraData IS NULL OR COALESCE(json_valid(libraryItem.extraData), 0) = 0 OR json_extract(libraryItem.extraData, '$.serverRating.averageRating') IS NULL)`)
-        ]
-      } else if (filterValue === 'rated') {
-        libraryItemWhere[Sequelize.Op.and] = [
-          Sequelize.literal(`(COALESCE(json_valid(libraryItem.extraData), 0) = 1 AND json_extract(libraryItem.extraData, '$.serverRating.averageRating') IS NOT NULL)`)
-        ]
-      } else {
-        const minRating = parseFloat(filterValue)
-        if (!isNaN(minRating) && minRating > 0) {
-          libraryItemWhere[Sequelize.Op.and] = [
-            Sequelize.literal(`(COALESCE(json_valid(libraryItem.extraData), 0) = 1 AND CAST(json_extract(libraryItem.extraData, '$.serverRating.averageRating') AS REAL) >= ${minRating})`)
-          ]
-        }
+    } else if (filterGroup === 'audibleRating' || filterGroup === 'serverRating') {
+      const ratingSql = this.buildRatingWhereSql(filterGroup, filterValue, '`libraryItem`')
+      if (ratingSql) {
+        libraryItemWhere[Sequelize.Op.and] = [Sequelize.literal(ratingSql)]
       }
     } else if (filterGroup === 'personalRating') {
       const bookRatings = user?.extraData?.bookRatings || {}
@@ -720,12 +721,19 @@ module.exports = {
         }
 
         const collapseLibraryItemIncludes = filterGroup === 'feed-open' ? [{ model: Database.feedModel, required: true, attributes: [] }] : []
+        const collapseLibraryItemWhere = { ...libraryItemWhere }
+        if (filterGroup === 'audibleRating' || filterGroup === 'serverRating') {
+          const collapseRatingSql = this.buildRatingWhereSql(filterGroup, filterValue, '`books->libraryItem`')
+          if (collapseRatingSql) {
+            collapseLibraryItemWhere[Sequelize.Op.and] = [Sequelize.literal(collapseRatingSql)]
+          }
+        }
         const collapseBookIncludes = [
           {
             model: Database.libraryItemModel,
             attributes: ['id'],
             required: true,
-            where: libraryItemWhere,
+            where: collapseLibraryItemWhere,
             include: collapseLibraryItemIncludes
           },
           ...bookIncludes

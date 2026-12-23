@@ -31,7 +31,9 @@ const getInitialFormState = (notification: Notification | null, events: Notifica
       bodyTemplate: notification.bodyTemplate,
       enabled: notification.enabled,
       type: notification.type,
-      deliveryType: notification.deliveryType ?? 'apprise'
+      deliveryType: notification.deliveryType ?? 'apprise',
+      embedColor: notification.embedColor ?? '#5865F2',
+      coverStyle: notification.coverStyle ?? 'image'
     }
   }
 
@@ -44,7 +46,9 @@ const getInitialFormState = (notification: Notification | null, events: Notifica
     bodyTemplate: defaultEvent?.defaults.body ?? '',
     enabled: true,
     type: null,
-    deliveryType: 'apprise'
+    deliveryType: 'apprise',
+    embedColor: '#5865F2',
+    coverStyle: 'image'
   }
 }
 
@@ -157,7 +161,13 @@ export default function NotificationEditModal({ isOpen, notification, notificati
           />
 
           <MultiSelect
-            label={t('LabelNotificationAppriseURL')}
+            label={
+              formState.deliveryType === 'discord'
+                ? t('LabelNotificationDiscordURL')
+                : formState.deliveryType === 'webhook'
+                  ? t('LabelNotificationWebhookURL')
+                  : t('LabelNotificationAppriseURL')
+            }
             selectedItems={urlItems}
             items={[]}
             disabled={isPending}
@@ -176,6 +186,29 @@ export default function NotificationEditModal({ isOpen, notification, notificati
               })
             }
           />
+
+          {formState.deliveryType === 'discord' && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <TextInput
+                label={t('LabelNotificationEmbedColor')}
+                value={formState.embedColor ?? '#5865F2'}
+                disabled={isPending}
+                onChange={(value) => setFormState((prev) => ({ ...prev, embedColor: value }))}
+                trimWhitespace
+              />
+              <Dropdown
+                label={t('LabelNotificationCoverStyle')}
+                items={[
+                  { value: 'image', text: t('LabelCoverStyleImage') },
+                  { value: 'thumbnail', text: t('LabelCoverStyleThumbnail') },
+                  { value: 'none', text: t('LabelNone') }
+                ]}
+                value={formState.coverStyle ?? 'image'}
+                disabled={isPending}
+                onChange={(value) => setFormState((prev) => ({ ...prev, coverStyle: value as 'image' | 'thumbnail' | 'none' }))}
+              />
+            </div>
+          )}
 
           <TextInput
             label={t('LabelNotificationTitleTemplate')}

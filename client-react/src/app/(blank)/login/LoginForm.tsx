@@ -97,7 +97,7 @@ export default function LoginForm({ authMethods, authFormData, serverUrl, brandi
               userId: userResponse.user.id,
               username: userResponse.user.username,
               type: userResponse.user.type,
-              isKidProfile: userResponse.user.isKidProfile,
+              isKidProfile: Boolean(userResponse.user.parentalControls?.enabled && userResponse.user.parentalControls?.isKidProfile),
               hasProfilePin: userResponse.user.hasProfilePin,
               requirePinOnSwitch: userResponse.user.requirePinOnSwitch,
               refreshToken: userResponse.profileRefreshToken,

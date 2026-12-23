@@ -2,6 +2,7 @@
 
 import Dropdown, { DropdownItem } from '@/components/ui/Dropdown'
 import { LibrarySettingKey, useLibrary } from '@/contexts/LibraryContext'
+import { useUser } from '@/contexts/UserContext'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { EntityType } from '@/types/api'
 import { useCallback, useEffect, useMemo } from 'react'
@@ -16,7 +17,9 @@ const DEFAULT_SORT = 'media.metadata.title'
 
 export default function LibrarySortSelect({ entityType = 'items', libraryMediaType = 'book' }: LibrarySortSelectProps) {
   const { orderBy, orderDesc, seriesSortBy, seriesSortDesc, authorSortBy, authorSortDesc, filterBy, updateSetting } = useLibrary()
+  const { serverSettings } = useUser()
   const t = useTypeSafeTranslations()
+  const showAudibleRatings = serverSettings?.showAudibleRatings !== false
 
   const isPodcast = libraryMediaType === 'podcast'
   const isSeries = entityType === 'series'
@@ -107,9 +110,11 @@ export default function LibrarySortSelect({ entityType = 'items', libraryMediaTy
       { text: t('LabelLibrarySortByProgress'), value: 'progress' },
       { text: t('LabelLibrarySortByProgressStarted'), value: 'progress.createdAt' },
       { text: t('LabelLibrarySortByProgressFinished'), value: 'progress.finishedAt' },
+      ...(showAudibleRatings ? [{ text: t('LabelAudibleRating'), value: 'audibleRating' }] : []),
+      { text: t('LabelServerRating'), value: 'serverRating' },
       { text: t('LabelRandomly'), value: 'random' }
     ],
-    [t]
+    [showAudibleRatings, t]
   )
 
   // Series sort items (bookItems + sequence, matching Vue seriesItems)

@@ -3,6 +3,13 @@
 import { apiRequest } from '@/lib/api'
 import type { Epub3SyncConfig, LibraryItem } from '@/types/api'
 
+export interface Epub3SuggestedMatch {
+  libraryItemId: string
+  title: string
+  authorName?: string
+  score?: number
+}
+
 export interface Epub3LibraryFileEntry {
   path: string
   relPath: string
@@ -11,12 +18,15 @@ export interface Epub3LibraryFileEntry {
   size?: number
   hasMediaOverlays?: boolean
   duration?: number
+  cueCount?: number
   title?: string
   authors?: string[]
   isValidEpub3?: boolean
   validationError?: string | null
+  isStandalone?: boolean
   linkedLibraryItemId?: string | null
   linkedLibraryItemTitle?: string | null
+  suggestedMatches?: Epub3SuggestedMatch[]
 }
 
 export interface GetLibraryEpub3FilesResponse {

@@ -23,6 +23,36 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v3.0.0+absplus.6] — 2026-12-23 (Pre-release)
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v3.0.0` (last merged upstream commit: [`6ab988ea`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:3.0.0-absplus.6` (`donkevlar/audiobookshelf:3.0.0-absplus.6`)
+
+### Fixed
+- **Library Read-Along Filter, Rating Filters/Sorts & Collapsed-Series Queries:**
+  - Fixed the **Read-Along** library filter in `LibraryFilterSelect.tsx` sending `filter=epub3` instead of `filter=read-along` (and gated it + card Read-Along badges on `epub3ReadAlong` permission).
+  - Added **My Rating**, **Server Rating**, and **Audible Rating** filter submenus, **Audible Rating** / **Server Rating** sort options (with sort-line formatting), and podcast library switch sanitizers.
+  - Fixed `audibleRating` / `serverRating` filters crashing with `SQLITE_ERROR: no such column: libraryItem.extraData` when `collapseseries=1` is enabled (parameterized `buildRatingWhereSql` for `` `books->libraryItem` ``), and added `'rated'` support to `audibleRating`.
+- **Personal Theme ("My Theme") & Home Customizer:**
+  - Fixed `PATCH /api/me/branding` payload mismatch (`{ colorScheme, customColors }` instead of `{ brandingColorScheme, brandingCustomColors }`) so personal themes persist cleanly.
+  - Added `read-along-books` to default book shelves, exposed `Read-Along Only` (`hasEpub3`) and sort controls on custom filter shelves, and allowed opening the Home Customizer when personal theme overrides are enabled even if custom shelves are disabled.
+  - Guarded `getPodcastsForCustomShelf` `json_each()` subqueries with `COALESCE(json_valid(...), 0) = 1`.
+- **Parental Controls, Kid Profiles & Profile PINs:**
+  - Fixed `UserAccountModal` / `UsersClient` sending top-level `isKidProfile` without `parentalControls.enabled` (which previously caused the server to clear all parental controls on save); added master `Enable Parental Controls`, `Kid-Friendly Preset`, `Allowed Genres`, `Lock Account`, and Admin Profile PIN set/clear controls (and hid parental controls for admin accounts).
+  - Fixed `LoginForm` and `SwitchProfileModal` reading nonexistent top-level `user.isKidProfile` instead of `user.parentalControls?.enabled && user.parentalControls?.isKidProfile`.
+  - Fixed `AccountProfilePin` "Remove PIN" sending `{ pin: null }` instead of `{ clearPin: true }`, updated PIN hints to 4–6 digits, hid PIN controls for guest/locked accounts, and surfaced exact server error messages.
+- **EPUB3 Read-Along Sync, Link & Session Tracking:**
+  - Fixed `Epub3LinkModal` checking `epub3File.path` instead of `epub3File.metadata.path`, restoring the "Currently Linked" banner and **Unlink** button.
+  - Upgraded `Epub3SyncModal` with `All / Linked / Unlinked / Standalone` status tabs, one-click **Unlink**, and **Suggested Matches** quick-linking; gated "Manage EPUB3 Link" on admin-only so non-admins never hit 403.
+  - Fixed Read-Along session tracking in `EreaderOverlay.tsx` to send a valid UUID session ID (fixing batch delete), `mediaPlayer: 'epub3-read-along'` + `playMethod: 0` (fixing Read-Along stats), local date rollover, and `keepProgress` gating; displayed `Read-Along` in `ListeningSessionsTable`.
+- **Audible Reviews, Ratings Bar, Smart Collections & Discord Notifications:**
+  - Fixed `AudibleReviewsModal` reading wrong property names (`author`/`overallRating`/`performanceRating`/`storyRating`/`submissionDate`).
+  - Fixed `ItemRatingsBar` to keep Personal & Server ratings visible when Audible ratings are disabled, sync prop updates, and lazily fetch uncached Audible ratings.
+  - Fixed inverted `Exclude Explicit Content` toggle label in `SmartCollectionBuilderModal`, wired up `Sync Mode` (`Replace` / `Add Only`) and `Include Young Adult`, and added a **Smart** badge to `CollectionCard`.
+  - Fixed `NotificationManager.sendTestNotification` legacy v2 URL & relative `REACT_CLIENT_PATH` logo resolution, initialized `ServerSettings` default flags, and added Discord `Embed Color`, `Cover Image Style`, and context-aware URL labels to `NotificationEditModal`.
+
+---
+
 ## [v3.0.0+absplus.5] — 2026-12-22 (Pre-release)
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v3.0.0` (last merged upstream commit: [`6ab988ea`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))

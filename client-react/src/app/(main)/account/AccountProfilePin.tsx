@@ -12,12 +12,16 @@ import { useState } from 'react'
 export default function AccountProfilePin() {
   const t = useTypeSafeTranslations()
   const { showToast } = useGlobalToast()
-  const { user, mergeUser } = useUser()
+  const { user, userIsAdminOrUp, mergeUser } = useUser()
 
   const [pin, setPin] = useState('')
   const [currentPin, setCurrentPin] = useState('')
   const [requirePinOnSwitch, setRequirePinOnSwitch] = useState(!!user.requirePinOnSwitch)
   const [saving, setSaving] = useState(false)
+
+  if (user.type === 'guest' || (user.isLocked && !userIsAdminOrUp)) {
+    return null
+  }
 
   const handleSave = async () => {
     setSaving(true)
@@ -40,7 +44,8 @@ export default function AccountProfilePin() {
       showToast(t('ToastProfilePinUpdated'), { type: 'success' })
     } catch (err) {
       console.error('[AccountProfilePin] Update failed:', err)
-      showToast(t('ToastProfilePinUpdateFailed'), { type: 'error' })
+      const msg = err instanceof Error && err.message ? err.message : t('ToastProfilePinUpdateFailed')
+      showToast(msg, { type: 'error' })
     } finally {
       setSaving(false)
     }
@@ -50,9 +55,8 @@ export default function AccountProfilePin() {
     setSaving(true)
     try {
       const res = await updateProfilePinAction({
-        pin: null,
-        currentPin: currentPin.trim() || undefined,
-        requirePinOnSwitch: false
+        clearPin: true,
+        currentPin: currentPin.trim() || undefined
       })
       if (res?.user) {
         mergeUser(res.user)
@@ -65,7 +69,8 @@ export default function AccountProfilePin() {
       showToast(t('ToastProfilePinRemoved'), { type: 'success' })
     } catch (err) {
       console.error('[AccountProfilePin] Remove failed:', err)
-      showToast(t('ToastProfilePinUpdateFailed'), { type: 'error' })
+      const msg = err instanceof Error && err.message ? err.message : t('ToastProfilePinUpdateFailed')
+      showToast(msg, { type: 'error' })
     } finally {
       setSaving(false)
     }

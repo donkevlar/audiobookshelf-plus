@@ -2,6 +2,7 @@
 
 import { useUser } from '@/contexts/UserContext'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
+import { userCanAccessEpub3ReadAlong } from '@/lib/userPermissions'
 import { type BookMedia, isPersonalizedSeriesRef } from '@/types/api'
 import { useMemo } from 'react'
 import MediaCard, { type MediaCardProps } from './MediaCard'
@@ -27,10 +28,10 @@ export default function BookMediaCard(props: BookMediaCardProps) {
   }, [media.metadata])
 
   const ebookFormat = useMemo(() => media.ebookFormat, [media])
-  const hasEpub3 = !!libraryItem.hasEpub3
-  const showRatings = serverSettings?.showAudibleRatings !== false
-  const audibleScore = showRatings && libraryItem.audibleRating?.averageRating ? libraryItem.audibleRating.averageRating : null
-  const personalScore = showRatings && typeof user?.bookRatings?.[libraryItem.id] === 'number' ? user.bookRatings[libraryItem.id] : null
+  const hasEpub3 = !!libraryItem.hasEpub3 && (!user || userCanAccessEpub3ReadAlong(user))
+  const showAudibleRatings = serverSettings?.showAudibleRatings !== false
+  const audibleScore = showAudibleRatings && libraryItem.audibleRating?.averageRating ? libraryItem.audibleRating.averageRating : null
+  const personalScore = typeof user?.bookRatings?.[libraryItem.id] === 'number' ? user.bookRatings[libraryItem.id] : null
 
   const renderBadges = useMemo(() => {
     const BookBadges = ({ isHovering, isSelectionMode, processing }: { isHovering: boolean; isSelectionMode: boolean; processing: boolean }) => {

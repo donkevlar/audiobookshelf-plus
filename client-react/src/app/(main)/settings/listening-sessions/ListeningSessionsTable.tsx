@@ -583,7 +583,13 @@ function SessionListTable({
       },
       {
         label: t('LabelPlayMethod'),
-        accessor: (session) => <p className="text-xs">{getPlayMethodName(session.playMethod, t)}</p>,
+        accessor: (session) => (
+          <p className="text-xs">
+            {session.mediaPlayer === 'epub3-read-along' || session.mediaPlayer === 'epub3-readalong'
+              ? t('LabelReadAlong')
+              : getPlayMethodName(session.playMethod, t)}
+          </p>
+        ),
         headerClassName: 'w-20 text-left hidden md:table-cell px-2',
         cellClassName: 'hidden md:table-cell py-1 w-20'
       },

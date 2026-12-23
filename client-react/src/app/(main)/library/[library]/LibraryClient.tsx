@@ -483,7 +483,9 @@ export default function LibraryClient({ personalized, libraryItemCount: libraryI
     }
 
     const canCustomizeHome =
-      userIsAdminOrUp || (serverSettings?.allowUserHomeShelves !== false && library.settings?.allowUserHomeShelves !== false)
+      userIsAdminOrUp ||
+      (serverSettings?.allowUserHomeShelves !== false && library.settings?.allowUserHomeShelves !== false) ||
+      serverSettings?.brandingAllowUserColorOverride !== false
     if (canCustomizeHome) {
       items.push({
         text: t('HeaderCustomizeHome'),
@@ -510,7 +512,16 @@ export default function LibraryClient({ personalized, libraryItemCount: libraryI
     return () => {
       setContextMenuItems([])
     }
-  }, [library.mediaType, library.settings?.allowUserHomeShelves, serverSettings?.allowUserHomeShelves, setContextMenuItems, showSubtitles, t, userIsAdminOrUp])
+  }, [
+    library.mediaType,
+    library.settings?.allowUserHomeShelves,
+    serverSettings?.allowUserHomeShelves,
+    serverSettings?.brandingAllowUserColorOverride,
+    setContextMenuItems,
+    showSubtitles,
+    t,
+    userIsAdminOrUp
+  ])
 
   useEffect(() => {
     setContextMenuActionHandler(handleToolbarMenuAction)

@@ -219,6 +219,8 @@ class ServerSettings {
     this.brandingLogoUrl = null
     this.brandingColorScheme = 'default'
     this.brandingCustomColors = null
+    this.brandingAllowUserColorOverride = true
+    this.allowUserHomeShelves = true
     this.showAudibleRatings = true
 
     // Auth settings

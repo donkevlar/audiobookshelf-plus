@@ -113,6 +113,9 @@ export default function Epub3LinkModal({ isOpen, libraryItem, onClose, onUpdated
     }
   }, [libraryItem.libraryId, loadFiles, showToast, t])
 
+  const linkedPath = libraryItem.epub3File?.metadata?.path || libraryItem.epub3File?.path || null
+  const linkedFilename = libraryItem.epub3File?.metadata?.filename || libraryItem.epub3File?.filename || linkedPath
+
   return (
     <Modal isOpen={isOpen} processing={processing} onClose={onClose}>
       <div className="flex max-h-[80vh] flex-col p-5">
@@ -126,11 +129,11 @@ export default function Epub3LinkModal({ isOpen, libraryItem, onClose, onUpdated
           </Btn>
         </div>
 
-        {libraryItem.epub3File?.path && (
+        {linkedPath && (
           <div className="border-border bg-primary/40 mb-4 flex items-center justify-between gap-3 rounded-lg border p-3">
             <div className="min-w-0">
               <p className="text-foreground-muted text-xs">{t('LabelEpub3CurrentlyLinked')}</p>
-              <p className="text-foreground truncate text-sm font-medium">{libraryItem.epub3File.filename || libraryItem.epub3File.path}</p>
+              <p className="text-foreground truncate text-sm font-medium">{linkedFilename}</p>
             </div>
             <Btn size="small" color="bg-error" onClick={handleUnlink}>
               {t('ButtonUnlink')}

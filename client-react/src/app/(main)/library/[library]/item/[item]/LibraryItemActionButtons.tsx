@@ -47,7 +47,7 @@ export default function LibraryItemActionButtons({
   onPlay,
   onSelectBookmark
 }: LibraryItemActionButtonsProps) {
-  const { userCanUpdate, userCanAccessEpub3ReadAlong, userMediaProgress, getBookmarksForLibraryItem, ereaderDevices } = useUser()
+  const { userIsAdminOrUp, userCanUpdate, userCanAccessEpub3ReadAlong, userMediaProgress, getBookmarksForLibraryItem, ereaderDevices } = useUser()
   const { openEreader } = useEreader()
   const { library: currentLibrary } = useLibrary()
   const [bookmarksOpen, setBookmarksOpen] = useState(false)
@@ -183,12 +183,12 @@ export default function LibraryItemActionButtons({
       items.splice(insertAt + 1, 0, bookmarkItem)
     }
 
-    if (isBook && userCanUpdate) {
+    if (isBook && userIsAdminOrUp) {
       items.push({ text: t('ButtonManageEpub3Link'), action: 'manageEpub3', subitems: undefined })
     }
 
     return items
-  }, [bookmarks.length, isBook, moreMenuItems, t, userCanUpdate])
+  }, [bookmarks.length, isBook, moreMenuItems, t, userIsAdminOrUp])
 
   const handleContextMenuAction = useCallback(
     ({ action, data }: { action: string; data?: Record<string, string> }) => {

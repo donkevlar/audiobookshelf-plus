@@ -6,9 +6,15 @@ import type { AudibleRating, ServerRating } from '@/types/api'
 export interface AudibleReview {
   title?: string
   body?: string
+  author?: string
   authorName?: string
+  overallRating?: number | null
+  performanceRating?: number | null
+  storyRating?: number | null
   rating?: number
+  submissionDate?: string | null
   date?: string
+  helpfulCount?: number
   scores?: {
     overall?: number
     performance?: number
@@ -19,6 +25,12 @@ export interface AudibleReview {
 export interface GetAudibleReviewsResponse {
   reviews: AudibleReview[]
   rating?: AudibleRating | null
+}
+
+export async function getItemAudibleRatingAction(itemId: string): Promise<{ audibleRating?: AudibleRating | null }> {
+  return apiRequest<{ audibleRating?: AudibleRating | null }>(`/api/items/${encodeURIComponent(itemId)}/audible-rating`, {
+    method: 'GET'
+  })
 }
 
 export async function rateItemAction(

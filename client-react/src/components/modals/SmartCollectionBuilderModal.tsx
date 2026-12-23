@@ -208,14 +208,33 @@ export default function SmartCollectionBuilderModal({
                 <option value="any">{'OR'}</option>
               </select>
             </div>
+            <div className="flex items-center gap-2">
+              <span className="text-foreground-muted">{t('LabelSyncMode')}</span>
+              <select
+                value={syncMode}
+                onChange={(e) => setSyncMode(e.target.value as 'replace' | 'add_only')}
+                className="border-border bg-bg text-foreground rounded border px-2 py-1 text-xs"
+              >
+                <option value="replace">{t('LabelSyncModeReplace')}</option>
+                <option value="add_only">{t('LabelSyncModeAddOnly')}</option>
+              </select>
+            </div>
             <ToggleSwitch value={autoSyncOnScan} size="small" label={t('LabelSmartAutoSync')} onChange={setAutoSyncOnScan} />
             <ToggleSwitch
               value={preset === 'kids' ? true : excludeExplicit}
               disabled={preset === 'kids'}
               size="small"
-              label={t('LabelExplicit')}
+              label={t('LabelExcludeExplicit')}
               onChange={setExcludeExplicit}
             />
+            {preset === 'kids' && (
+              <ToggleSwitch
+                value={kidIncludeYoungAdult}
+                size="small"
+                label={t('LabelIncludeYoungAdult')}
+                onChange={setKidIncludeYoungAdult}
+              />
+            )}
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

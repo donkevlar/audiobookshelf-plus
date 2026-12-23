@@ -205,6 +205,22 @@ function CollectionCard(props: CollectionCardProps) {
               </div>
             )}
 
+            {/* Smart Collection badge */}
+            {collection.smartConfig?.enabled !== false && collection.smartConfig && !isSelectionMode && !showHover && (
+              <div
+                cy-id="smartCollectionBadge"
+                className="shadow-modal-content absolute inset-e-[0.375em] top-[0.375em] z-10 flex items-center gap-0.5 rounded bg-black/85 text-sky-300"
+                style={{ padding: '0.1em 0.35em' }}
+              >
+                <span className="material-symbols" aria-hidden="true" style={{ fontSize: '0.85em' }}>
+                  auto_awesome
+                </span>
+                <span className="font-semibold tracking-tight" style={{ fontSize: '0.68em' }}>
+                  {t('LabelSmart')}
+                </span>
+              </div>
+            )}
+
             {/* RSS feed indicator */}
             {rssFeed && !isSelectionMode && !showHover && (
               <div

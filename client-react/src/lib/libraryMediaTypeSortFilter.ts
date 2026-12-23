@@ -10,7 +10,13 @@ const PODCAST_INVALID_FILTER_PREFIXES = [
   'progress',
   'issues',
   'ebooks',
-  'abridged'
+  'abridged',
+  'tracks',
+  'missing',
+  'read-along',
+  'personalRating',
+  'serverRating',
+  'audibleRating'
 ]
 export interface LibrarySortFilterSettings {
   orderBy: string
@@ -37,7 +43,14 @@ export function getLibrarySortFilterUpdates(settings: LibrarySortFilterSettings,
     if (settings.orderBy === 'media.duration') {
       updates.orderBy = 'media.numTracks'
     }
-    if (settings.orderBy === 'media.metadata.publishedYear' || settings.orderBy === 'progress') {
+    if (
+      settings.orderBy === 'media.metadata.publishedYear' ||
+      settings.orderBy === 'progress' ||
+      settings.orderBy === 'progress.createdAt' ||
+      settings.orderBy === 'progress.finishedAt' ||
+      settings.orderBy === 'audibleRating' ||
+      settings.orderBy === 'serverRating'
+    ) {
       updates.orderBy = 'media.metadata.title'
     }
 

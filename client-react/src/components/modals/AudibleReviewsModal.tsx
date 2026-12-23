@@ -70,18 +70,36 @@ export default function AudibleReviewsModal({ isOpen, libraryItemId, title, audi
           ) : reviews.length === 0 ? (
             <p className="text-foreground-muted py-6 text-center text-sm">{t('MessageNoAudibleReviews')}</p>
           ) : (
-            reviews.map((rev, idx) => (
-              <div key={idx} className="border-border bg-primary/25 rounded-lg border p-3">
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <span className="text-foreground text-sm font-semibold">{rev.title || rev.authorName || t('LabelAnonymous')}</span>
-                  {rev.rating || rev.scores?.overall ? (
-                    <span className="text-xs font-semibold text-amber-400">★ {(rev.rating ?? rev.scores?.overall ?? 0).toFixed(1)}</span>
-                  ) : null}
+            reviews.map((rev, idx) => {
+              const authorLabel = rev.author || rev.authorName || ''
+              const overall = rev.overallRating ?? rev.rating ?? rev.scores?.overall ?? null
+              const perf = rev.performanceRating ?? rev.scores?.performance ?? null
+              const story = rev.storyRating ?? rev.scores?.story ?? null
+              const dateStr = rev.submissionDate || rev.date || ''
+              return (
+                <div key={idx} className="border-border bg-primary/25 rounded-lg border p-3">
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <span className="text-foreground text-sm font-semibold">{rev.title || authorLabel || t('LabelAnonymous')}</span>
+                    {overall ? <span className="text-xs font-semibold text-amber-400">★ {Number(overall).toFixed(1)}</span> : null}
+                  </div>
+                  <div className="text-foreground-muted mb-1 flex flex-wrap items-center gap-2 text-xs">
+                    {authorLabel && <span>{authorLabel}</span>}
+                    {dateStr && <span>· {dateStr}</span>}
+                    {perf ? (
+                      <span>
+                        · {t('LabelAudiblePerformance')}: {Number(perf).toFixed(1)}
+                      </span>
+                    ) : null}
+                    {story ? (
+                      <span>
+                        · {t('LabelAudibleStory')}: {Number(story).toFixed(1)}
+                      </span>
+                    ) : null}
+                  </div>
+                  {rev.body && <p className="text-foreground-muted text-xs whitespace-pre-line">{rev.body}</p>}
                 </div>
-                {rev.authorName && <p className="text-foreground-muted mb-1 text-xs">{rev.authorName}</p>}
-                {rev.body && <p className="text-foreground-muted text-xs whitespace-pre-line">{rev.body}</p>}
-              </div>
-            ))
+              )
+            })
           )}
         </div>
 

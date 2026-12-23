@@ -23,13 +23,27 @@ interface UserFormData {
   password: string
   type: AccountType
   isActive: boolean
+  isLocked: boolean
   permissions: UserPermissions
   librariesAccessible: string[]
   itemTagsSelected: string[]
-  isKidProfile?: boolean
   requirePinOnSwitch?: boolean
-  parentalControls?: ParentalControls | null
+  profilePin?: string
+  clearProfilePin?: boolean
+  parentalControls: ParentalControls
 }
+
+const getEmptyParentalControls = (): ParentalControls => ({
+  enabled: false,
+  isKidProfile: false,
+  requirePinToSwitchOut: false,
+  allowedCollectionIds: [],
+  allowedGenres: [],
+  blockedGenres: [],
+  blockedTags: [],
+  allowedItemIds: [],
+  blockedItemIds: []
+})
 
 const getDefaultPermissions = (type: AccountType): UserPermissions => {
   const permissions: UserPermissions = {
@@ -49,18 +63,26 @@ const getDefaultPermissions = (type: AccountType): UserPermissions => {
 
 const getInitialFormData = (user: User | null): UserFormData => {
   if (user) {
+    const pc = user.parentalControls
     return {
       username: user.username,
       email: user.email || '',
       password: '',
       type: user.type === 'root' ? 'admin' : user.type,
       isActive: user.isActive,
+      isLocked: !!user.isLocked,
       permissions: { epub3ReadAlong: true, ...user.permissions },
       librariesAccessible: user.librariesAccessible,
       itemTagsSelected: user.itemTagsSelected,
-      isKidProfile: !!user.isKidProfile,
       requirePinOnSwitch: !!user.requirePinOnSwitch,
-      parentalControls: user.parentalControls ? { ...user.parentalControls } : null
+      profilePin: '',
+      clearProfilePin: false,
+      parentalControls: {
+        ...getEmptyParentalControls(),
+        ...(pc || {}),
+        enabled: !!pc?.enabled,
+        isKidProfile: !!(pc?.enabled && pc?.isKidProfile)
+      }
     }
   }
 
@@ -70,12 +92,14 @@ const getInitialFormData = (user: User | null): UserFormData => {
     password: '',
     type: 'user',
     isActive: true,
+    isLocked: false,
     permissions: { ...getDefaultPermissions('user') },
     librariesAccessible: [],
     itemTagsSelected: [],
-    isKidProfile: false,
     requirePinOnSwitch: false,
-    parentalControls: null
+    profilePin: '',
+    clearProfilePin: false,
+    parentalControls: getEmptyParentalControls()
   }
 }
 
@@ -433,82 +457,194 @@ export default function UserAccountModal({ isOpen, user, processing = false, onC
                   </div>
                 )}
 
-                {/* Parental Controls & Profile Options */}
+                {/* Profile Switch PIN (Admin Managed) */}
                 <div className="border-border mt-6 border-t pt-4">
-                  <h4 className="mb-3 text-base font-semibold">{t('HeaderParentalControls')}</h4>
-                  <div className="space-y-2">
-                    <ToggleSwitch
-                      value={!!formData.isKidProfile}
-                      label={t('LabelKidProfile')}
-                      disabled={processing}
-                      onChange={(value) =>
-                        setFormData((prev) => ({
-                          ...prev,
-                          isKidProfile: value,
-                          permissions: value ? { ...prev.permissions, accessExplicitContent: false } : prev.permissions
-                        }))
-                      }
-                    />
-                    <ToggleSwitch
-                      value={!!formData.parentalControls?.requirePinToSwitchOut}
-                      label={t('LabelRequirePinToSwitchOut')}
-                      disabled={processing}
-                      onChange={(value) =>
-                        setFormData((prev) => ({
-                          ...prev,
-                          parentalControls: {
-                            ...(prev.parentalControls || {}),
-                            requirePinToSwitchOut: value
-                          }
-                        }))
-                      }
-                    />
+                  <h4 className="mb-3 text-base font-semibold">{t('HeaderProfilePin')}</h4>
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <TextInput
+                        label={user?.hasProfilePin ? t('LabelNewProfilePin') : t('LabelProfilePin')}
+                        type="password"
+                        value={formData.profilePin || ''}
+                        placeholder={t('PlaceholderProfilePin')}
+                        disabled={processing || !!formData.clearProfilePin}
+                        onChange={(val) =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            profilePin: val,
+                            clearProfilePin: false,
+                            requirePinOnSwitch: val.trim() ? true : prev.requirePinOnSwitch
+                          }))
+                        }
+                      />
+                      <div className="flex items-end gap-2">
+                        {user?.hasProfilePin && (
+                          <ToggleSwitch
+                            value={!!formData.clearProfilePin}
+                            label={t('ButtonRemovePin')}
+                            disabled={processing}
+                            onChange={(value) =>
+                              setFormData((prev) => ({
+                                ...prev,
+                                clearProfilePin: value,
+                                profilePin: value ? '' : prev.profilePin,
+                                requirePinOnSwitch: value ? false : prev.requirePinOnSwitch
+                              }))
+                            }
+                          />
+                        )}
+                        <ToggleSwitch
+                          value={!!formData.isLocked}
+                          label={t('LabelAccountLocked')}
+                          disabled={processing}
+                          onChange={(value) => setFormData((prev) => ({ ...prev, isLocked: value }))}
+                        />
+                      </div>
+                    </div>
                     <ToggleSwitch
                       value={!!formData.requirePinOnSwitch}
                       label={t('LabelRequirePinOnSwitch')}
-                      disabled={processing}
+                      disabled={processing || (!user?.hasProfilePin && !formData.profilePin?.trim()) || !!formData.clearProfilePin}
                       onChange={(value) => setFormData((prev) => ({ ...prev, requirePinOnSwitch: value }))}
                     />
-                    <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
-                      <TextInput
-                        label={t('LabelBlockedGenres')}
-                        value={(formData.parentalControls?.blockedGenres || []).join(', ')}
-                        placeholder={t('PlaceholderCommaSeparated')}
-                        disabled={processing}
-                        onChange={(val) =>
-                          setFormData((prev) => ({
-                            ...prev,
-                            parentalControls: {
-                              ...(prev.parentalControls || {}),
-                              blockedGenres: val
-                                .split(',')
-                                .map((s) => s.trim())
-                                .filter(Boolean)
-                            }
-                          }))
-                        }
-                      />
-                      <TextInput
-                        label={t('LabelBlockedTags')}
-                        value={(formData.parentalControls?.blockedTags || []).join(', ')}
-                        placeholder={t('PlaceholderCommaSeparated')}
-                        disabled={processing}
-                        onChange={(val) =>
-                          setFormData((prev) => ({
-                            ...prev,
-                            parentalControls: {
-                              ...(prev.parentalControls || {}),
-                              blockedTags: val
-                                .split(',')
-                                .map((s) => s.trim())
-                                .filter(Boolean)
-                            }
-                          }))
-                        }
-                      />
-                    </div>
                   </div>
                 </div>
+
+                {/* Parental Controls (non-admin accounts only) */}
+                {formData.type !== 'admin' && (
+                  <div className="border-border mt-6 border-t pt-4">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-base font-semibold">{t('HeaderParentalControls')}</h4>
+                      <Btn
+                        size="small"
+                        disabled={processing}
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            isLocked: true,
+                            permissions: { ...prev.permissions, accessExplicitContent: false },
+                            parentalControls: {
+                              ...prev.parentalControls,
+                              enabled: true,
+                              isKidProfile: true,
+                              requirePinToSwitchOut: true
+                            }
+                          }))
+                        }
+                      >
+                        {t('ButtonKidFriendlyPreset')}
+                      </Btn>
+                    </div>
+                    <div className="space-y-2">
+                      <ToggleSwitch
+                        value={!!formData.parentalControls.enabled}
+                        label={t('LabelEnableParentalControls')}
+                        disabled={processing}
+                        onChange={(value) =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            parentalControls: {
+                              ...prev.parentalControls,
+                              enabled: value,
+                              isKidProfile: value ? prev.parentalControls.isKidProfile : false,
+                              requirePinToSwitchOut: value ? prev.parentalControls.requirePinToSwitchOut : false
+                            }
+                          }))
+                        }
+                      />
+                      {formData.parentalControls.enabled && (
+                        <>
+                          <ToggleSwitch
+                            value={!!formData.parentalControls.isKidProfile}
+                            label={t('LabelKidProfile')}
+                            disabled={processing}
+                            onChange={(value) =>
+                              setFormData((prev) => ({
+                                ...prev,
+                                permissions: value ? { ...prev.permissions, accessExplicitContent: false } : prev.permissions,
+                                parentalControls: {
+                                  ...prev.parentalControls,
+                                  enabled: true,
+                                  isKidProfile: value
+                                }
+                              }))
+                            }
+                          />
+                          <ToggleSwitch
+                            value={!!formData.parentalControls.requirePinToSwitchOut}
+                            label={t('LabelRequirePinToSwitchOut')}
+                            disabled={processing}
+                            onChange={(value) =>
+                              setFormData((prev) => ({
+                                ...prev,
+                                parentalControls: {
+                                  ...prev.parentalControls,
+                                  requirePinToSwitchOut: value
+                                }
+                              }))
+                            }
+                          />
+                          <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
+                            <TextInput
+                              label={t('LabelAllowedGenres')}
+                              value={(formData.parentalControls.allowedGenres || []).join(', ')}
+                              placeholder={t('PlaceholderCommaSeparated')}
+                              disabled={processing}
+                              onChange={(val) =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  parentalControls: {
+                                    ...prev.parentalControls,
+                                    allowedGenres: val
+                                      .split(',')
+                                      .map((s) => s.trim())
+                                      .filter(Boolean)
+                                  }
+                                }))
+                              }
+                            />
+                            <TextInput
+                              label={t('LabelBlockedGenres')}
+                              value={(formData.parentalControls.blockedGenres || []).join(', ')}
+                              placeholder={t('PlaceholderCommaSeparated')}
+                              disabled={processing}
+                              onChange={(val) =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  parentalControls: {
+                                    ...prev.parentalControls,
+                                    blockedGenres: val
+                                      .split(',')
+                                      .map((s) => s.trim())
+                                      .filter(Boolean)
+                                  }
+                                }))
+                              }
+                            />
+                            <TextInput
+                              label={t('LabelBlockedTags')}
+                              value={(formData.parentalControls.blockedTags || []).join(', ')}
+                              placeholder={t('PlaceholderCommaSeparated')}
+                              disabled={processing}
+                              onChange={(val) =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  parentalControls: {
+                                    ...prev.parentalControls,
+                                    blockedTags: val
+                                      .split(',')
+                                      .map((s) => s.trim())
+                                      .filter(Boolean)
+                                  }
+                                }))
+                              }
+                            />
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

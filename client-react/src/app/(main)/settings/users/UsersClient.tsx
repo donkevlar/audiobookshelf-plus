@@ -24,16 +24,22 @@ function buildAccountPayload(formData: UserFormData): UserAccountPayload {
     email: formData.email.trim() || undefined,
     type: formData.type,
     isActive: formData.isActive,
+    isLocked: !!formData.isLocked,
     permissions: { ...formData.permissions },
     librariesAccessible: [...formData.librariesAccessible],
     itemTagsSelected: [...formData.itemTagsSelected],
-    isKidProfile: !!formData.isKidProfile,
     requirePinOnSwitch: !!formData.requirePinOnSwitch,
-    parentalControls: formData.parentalControls ? { ...formData.parentalControls } : null
+    parentalControls: formData.type === 'admin' ? null : { ...formData.parentalControls }
   }
 
   if (formData.password) {
     account.password = formData.password
+  }
+
+  if (formData.clearProfilePin) {
+    account.clearProfilePin = true
+  } else if (formData.profilePin && formData.profilePin.trim()) {
+    account.profilePin = formData.profilePin.trim()
   }
 
   return account

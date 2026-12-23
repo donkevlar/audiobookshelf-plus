@@ -237,7 +237,7 @@ describe('parentalControls', () => {
       const kidSeries = await Database.seriesModel.create({ name: 'Kid Series', nameIgnorePrefix: 'Kid Series', libraryId: library.id })
       const explicitSeries = await Database.seriesModel.create({ name: 'Adult Series', nameIgnorePrefix: 'Adult Series', libraryId: library.id })
 
-      const createBookItem = async ({ title, explicit, series, seq }) => {
+      const createBookItem = async ({ title, explicit, series, seq, extraData = {} }) => {
         const book = await Database.bookModel.create({
           title,
           titleIgnorePrefix: title,
@@ -265,11 +265,21 @@ describe('parentalControls', () => {
           title,
           titleIgnorePrefix: title,
           libraryFiles: [],
-          extraData: {}
+          extraData
         })
       }
 
-      await createBookItem({ title: 'Safe Book 1', explicit: false, series: kidSeries, seq: '1' })
+      await createBookItem({
+        title: 'Safe Book 1',
+        explicit: false,
+        series: kidSeries,
+        seq: '1',
+        extraData: {
+          epub3File: { isEpub3: true, hasMediaOverlays: true, hasEmbeddedAudio: true },
+          audibleRating: { averageRating: 4.6, numRatings: 120 },
+          serverRating: { averageRating: 4.5, numRatings: 2 }
+        }
+      })
       await createBookItem({ title: 'Safe Book 2', explicit: false, series: kidSeries, seq: '2' })
       await createBookItem({ title: 'Explicit Book', explicit: true, series: explicitSeries, seq: '1' })
 
@@ -311,6 +321,34 @@ describe('parentalControls', () => {
           assert.ok(shelf.entities.every((e) => !e.media?.metadata?.explicit))
         }
       }
+
+      // 8. Read-Along filter (collapsed & uncollapsed) returns only valid EPUB3 Read-Along books
+      const readAlong = await libraryItemsBookFilters.getFilteredLibraryItems(library.id, kidUser, 'read-along', null, null, null, false, [], 50, 0)
+      assert.strictEqual(readAlong.count, 1)
+      assert.strictEqual(readAlong.libraryItems[0].media.title, 'Safe Book 1')
+
+      const readAlongCollapsed = await libraryItemsBookFilters.getFilteredLibraryItems(library.id, kidUser, 'read-along', null, null, null, true, [], 50, 0)
+      assert.strictEqual(readAlongCollapsed.count, 1)
+
+      // 9. Audible & Server Rating filters with collapseseries=true (previously crashed with no such column: libraryItem.extraData)
+      const audibleRated = await libraryItemsBookFilters.getFilteredLibraryItems(library.id, kidUser, 'audibleRating', 'rated', null, null, true, [], 50, 0)
+      assert.strictEqual(audibleRated.count, 1)
+      assert.strictEqual(audibleRated.libraryItems[0].media.title, 'Safe Book 1')
+
+      const audibleHigh = await libraryItemsBookFilters.getFilteredLibraryItems(library.id, kidUser, 'audibleRating', '4', null, null, true, [], 50, 0)
+      assert.strictEqual(audibleHigh.count, 1)
+
+      const audibleUnrated = await libraryItemsBookFilters.getFilteredLibraryItems(library.id, kidUser, 'audibleRating', 'unrated', null, null, true, [], 50, 0)
+      assert.strictEqual(audibleUnrated.count, 1)
+      assert.strictEqual(audibleUnrated.libraryItems[0].media.title, 'Safe Book 2')
+
+      const serverRated = await libraryItemsBookFilters.getFilteredLibraryItems(library.id, kidUser, 'serverRating', '4', null, null, true, [], 50, 0)
+      assert.strictEqual(serverRated.count, 1)
+      assert.strictEqual(serverRated.libraryItems[0].media.title, 'Safe Book 1')
+
+      const serverUnrated = await libraryItemsBookFilters.getFilteredLibraryItems(library.id, kidUser, 'serverRating', 'unrated', null, null, true, [], 50, 0)
+      assert.strictEqual(serverUnrated.count, 1)
+      assert.strictEqual(serverUnrated.libraryItems[0].media.title, 'Safe Book 2')
     } finally {
       await Database.sequelize.close()
       Database.sequelize = prevSequelize

@@ -8,6 +8,7 @@ export async function updateProfilePinAction(payload: {
   pin?: string | null
   currentPin?: string
   requirePinOnSwitch?: boolean
+  clearPin?: boolean
 }): Promise<{ user?: User; hasProfilePin?: boolean; requirePinOnSwitch?: boolean }> {
   const res = await apiRequest<{ user?: User; hasProfilePin?: boolean; requirePinOnSwitch?: boolean }>('/api/me/pin', {
     method: 'PATCH',

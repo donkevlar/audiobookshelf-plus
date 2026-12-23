@@ -128,7 +128,7 @@ class NotificationManager {
         bookGenres: Array.isArray(book.genres) ? book.genres.join(', ') : '',
         mediaTags: Array.isArray(book.tags) ? book.tags.join(', ') : '',
         bookDescription: book.description || '',
-        hasEpub3: expanded.extraData?.epub3File || book.ebookFile?.hasMediaOverlays ? 'Yes' : 'No',
+        hasEpub3: expanded.hasEpub3 ? 'Yes' : 'No',
         addedAt: expanded.createdAt ? new Date(expanded.createdAt).toISOString() : new Date().toISOString(),
         itemUrl,
         coverUrl: book.coverPath ? coverUrl : '',
@@ -445,8 +445,11 @@ class NotificationManager {
       }
     }
     if (process.env.REACT_CLIENT_PATH && String(process.env.REACT_CLIENT_PATH).trim()) {
-      candidates.push(Path.resolve(process.env.REACT_CLIENT_PATH, 'public', 'Logo.png'))
+      const reactClientEnv = String(process.env.REACT_CLIENT_PATH).trim()
+      const resolvedReactClient = Path.isAbsolute(reactClientEnv) ? reactClientEnv : Path.resolve(global.appRoot || process.cwd(), reactClientEnv)
+      candidates.push(Path.join(resolvedReactClient, 'public', 'Logo.png'))
     }
+    candidates.push(Path.resolve(process.cwd(), 'public', 'Logo.png'))
     candidates.push(Path.join(global.appRoot || process.cwd(), 'images', 'Logo.png'))
 
     for (const candidate of candidates) {
@@ -510,7 +513,7 @@ class NotificationManager {
           if (expanded?.isBook) {
             const library = await Database.libraryModel.findByPk(expanded.libraryId, { attributes: ['id', 'name'] })
             const book = expanded.media
-            const { itemUrl, coverUrl } = this.buildItemUrls(expanded.id)
+            const { itemUrl, coverUrl } = this.buildItemUrls(expanded.id, expanded.libraryId)
             const seriesStr = (book.series || [])
               .map((s) => (s.bookSeries?.sequence ? `${s.name} #${s.bookSeries.sequence}` : s.name))
               .filter(Boolean)
@@ -529,7 +532,7 @@ class NotificationManager {
             testData.bookGenres = Array.isArray(book.genres) ? book.genres.join(', ') : ''
             testData.mediaTags = Array.isArray(book.tags) ? book.tags.join(', ') : ''
             testData.bookDescription = book.description || ''
-            testData.hasEpub3 = expanded.extraData?.epub3File || book.ebookFile?.hasMediaOverlays ? 'Yes' : 'No'
+            testData.hasEpub3 = expanded.hasEpub3 ? 'Yes' : 'No'
             testData.addedAt = expanded.createdAt ? new Date(expanded.createdAt).toISOString() : new Date().toISOString()
             if (itemUrl) testData.itemUrl = itemUrl
             if (book.coverPath && (await fs.pathExists(book.coverPath))) {

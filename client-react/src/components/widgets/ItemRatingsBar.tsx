@@ -1,12 +1,12 @@
 'use client'
 
-import { rateItemAction } from '@/app/actions/audibleActions'
+import { getItemAudibleRatingAction, rateItemAction } from '@/app/actions/audibleActions'
 import AudibleReviewsModal from '@/components/modals/AudibleReviewsModal'
 import { useGlobalToast } from '@/contexts/ToastContext'
 import { useUser } from '@/contexts/UserContext'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import type { BookLibraryItem } from '@/types/api'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 interface ItemRatingsBarProps {
   libraryItem: BookLibraryItem
@@ -20,10 +20,34 @@ export default function ItemRatingsBar({ libraryItem }: ItemRatingsBarProps) {
   const [saving, setSaving] = useState(false)
   const [hoverStar, setHoverStar] = useState<number | null>(null)
   const [serverRating, setServerRating] = useState(libraryItem.serverRating ?? null)
+  const [audibleRating, setAudibleRating] = useState(libraryItem.audibleRating ?? null)
 
-  const showRatings = serverSettings?.showAudibleRatings !== false
+  const showAudibleRatings = serverSettings?.showAudibleRatings !== false
   const personalRating = typeof user.bookRatings?.[libraryItem.id] === 'number' ? user.bookRatings[libraryItem.id] : 0
-  const audibleRating = libraryItem.audibleRating ?? null
+  const asin = libraryItem.media?.metadata?.asin || null
+
+  useEffect(() => {
+    setServerRating(libraryItem.serverRating ?? null)
+  }, [libraryItem.id, libraryItem.serverRating])
+
+  useEffect(() => {
+    setAudibleRating(libraryItem.audibleRating ?? null)
+  }, [libraryItem.id, libraryItem.audibleRating])
+
+  useEffect(() => {
+    if (!showAudibleRatings || audibleRating || !asin) return
+    let cancelled = false
+    void getItemAudibleRatingAction(libraryItem.id)
+      .then((res) => {
+        if (!cancelled && res?.audibleRating) {
+          setAudibleRating(res.audibleRating)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [asin, audibleRating, libraryItem.id, showAudibleRatings])
 
   const handleRate = useCallback(
     async (star: number) => {
@@ -51,8 +75,6 @@ export default function ItemRatingsBar({ libraryItem }: ItemRatingsBarProps) {
     },
     [libraryItem.id, mergeUser, personalRating, saving, showToast, t, user.bookRatings]
   )
-
-  if (!showRatings) return null
 
   const displayStars = hoverStar ?? personalRating
 
@@ -86,7 +108,7 @@ export default function ItemRatingsBar({ libraryItem }: ItemRatingsBarProps) {
       )}
 
       {/* Audible rating pill */}
-      {audibleRating && audibleRating.averageRating > 0 && (
+      {showAudibleRatings && audibleRating && audibleRating.averageRating > 0 && (
         <button
           type="button"
           onClick={() => setReviewsOpen(true)}

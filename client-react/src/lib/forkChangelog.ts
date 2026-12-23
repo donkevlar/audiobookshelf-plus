@@ -8,6 +8,25 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases: ReleaseInfo[] = [
   {
+    name: 'v3.0.0+absplus.6',
+    version: '3.0.0+absplus.6',
+    total: 30000,
+    major: 3,
+    minor: 0,
+    patch: 0,
+    preRelease: null,
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-23T05:10:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/releases/tag/v3.0.0+absplus.6',
+    changelog: `### Fixed
+- **Read-Along Filter & Library Ratings:** Fixed the **Read-Along** library filter (\`read-along\`), added My/Server/Audible rating filters and Audible/Server rating sorts, and fixed collapsed-series SQLite alias crashes on rating filters.
+- **Personal Theme & Home Customizer:** Fixed \`PATCH /api/me/branding\` payload keys so personal color themes save cleanly, added \`Read-Along Only\` and sort controls to custom filter shelves, and included \`read-along-books\` in default shelves.
+- **Parental Controls, Kid Profiles & Profile PINs:** Fixed \`UserAccountModal\` saving nested \`parentalControls.enabled\` / \`isKidProfile\` + admin PIN & lock controls, fixed \`SwitchProfileModal\` Kid Profile detection, and fixed \`AccountProfilePin\` "Remove PIN" (\`clearPin: true\`).
+- **EPUB3 Modals & Read-Along Sessions:** Restored the "Currently Linked" banner & **Unlink** button in \`Epub3LinkModal\`, added status tabs + Unlink + Suggested Matches quick-link to \`Epub3SyncModal\`, and fixed Read-Along session UUIDs & \`epub3-read-along\` stats tracking.
+- **Reviews, Ratings, Smart Collections & Notifications:** Fixed \`AudibleReviewsModal\` review fields, \`ItemRatingsBar\` lazy Audible fetch & visibility, \`SmartCollectionBuilderModal\` Exclude Explicit label + Sync Mode + \`CollectionCard\` Smart badge, and Discord notification embed/cover controls & test URLs.`
+  },
+  {
     name: 'v3.0.0+absplus.5',
     version: '3.0.0+absplus.5',
     total: 30000,

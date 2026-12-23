@@ -72,7 +72,7 @@ export default function SwitchProfileModal({ isOpen, onClose }: SwitchProfileMod
             userId: data.user.id,
             username: data.user.username,
             type: data.user.type,
-            isKidProfile: data.user.isKidProfile,
+            isKidProfile: Boolean(data.user.parentalControls?.enabled && data.user.parentalControls?.isKidProfile),
             hasProfilePin: data.user.hasProfilePin,
             requirePinOnSwitch: data.user.requirePinOnSwitch,
             refreshToken: data.refreshToken,
@@ -96,8 +96,9 @@ export default function SwitchProfileModal({ isOpen, onClose }: SwitchProfileMod
       onClose()
       return
     }
+    const currentIsKid = Boolean(user.parentalControls?.enabled && user.parentalControls?.isKidProfile)
     const needsPin =
-      (user.isKidProfile && user.parentalControls?.requirePinToSwitchOut) || (profile.requirePinOnSwitch && profile.hasProfilePin)
+      (currentIsKid && user.parentalControls?.requirePinToSwitchOut) || (profile.requirePinOnSwitch && profile.hasProfilePin)
     if (needsPin) {
       setSelectedProfile(profile)
       setMode('pin')

@@ -29,6 +29,7 @@ const DEFAULT_BOOK_SHELVES: HomeShelfConfig[] = [
   { id: 'continue-listening', kind: 'builtin', enabled: true },
   { id: 'continue-reading', kind: 'builtin', enabled: true },
   { id: 'continue-series', kind: 'builtin', enabled: true },
+  { id: 'read-along-books', kind: 'builtin', enabled: true },
   { id: 'recently-added', kind: 'builtin', enabled: true },
   { id: 'recent-series', kind: 'builtin', enabled: true },
   { id: 'discover', kind: 'builtin', enabled: true },
@@ -56,9 +57,10 @@ export default function HomeCustomizerModal({ isOpen, library, onClose, onSaved 
   const isPodcast = library.mediaType === 'podcast'
   const ruleFields = isPodcast ? PODCAST_RULE_FIELDS : BOOK_RULE_FIELDS
   const canPersonalizeShelves = serverSettings?.allowUserHomeShelves !== false && library.settings?.allowUserHomeShelves !== false
+  const canEditShelves = canPersonalizeShelves || userIsAdminOrUp
   const canOverrideColors = serverBranding.allowUserColorOverride !== false || userIsAdminOrUp
 
-  const [activeTab, setActiveTab] = useState<'shelves' | 'theme'>('shelves')
+  const [activeTab, setActiveTab] = useState<'shelves' | 'theme'>(() => (canEditShelves ? 'shelves' : 'theme'))
   const [scope, setScope] = useState<'personal' | 'library'>(() => (canPersonalizeShelves ? 'personal' : 'library'))
   const [shelves, setShelves] = useState<HomeShelfConfig[]>([])
   const [collections, setCollections] = useState<Collection[]>([])
@@ -99,6 +101,9 @@ export default function HomeCustomizerModal({ isOpen, library, onClose, onSaved 
 
   useEffect(() => {
     if (!isOpen) return
+    if (!canEditShelves && canOverrideColors) {
+      setActiveTab('theme')
+    }
     const initialScope = canPersonalizeShelves ? 'personal' : 'library'
     setScope(initialScope)
     loadShelvesForScope(initialScope)
@@ -287,8 +292,8 @@ export default function HomeCustomizerModal({ isOpen, library, onClose, onSaved 
       const scheme = userScheme || null
       const custom = scheme === 'custom' ? userCustomColors : null
       const res = await updateUserBrandingAction({
-        brandingColorScheme: scheme,
-        brandingCustomColors: custom
+        colorScheme: scheme,
+        customColors: custom
       })
       if (res?.user) {
         mergeUser(res.user)
@@ -327,7 +332,7 @@ export default function HomeCustomizerModal({ isOpen, library, onClose, onSaved 
       <div className="flex max-h-[82vh] flex-col p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-foreground text-lg font-semibold">{t('HeaderCustomizeHome')}</h2>
-          {canOverrideColors && (
+          {canEditShelves && canOverrideColors && (
             <div className="flex gap-1">
               <Btn size="small" color={activeTab === 'shelves' ? 'bg-info' : 'bg-primary'} onClick={() => setActiveTab('shelves')}>
                 {t('TabHomeShelves')}
@@ -430,21 +435,53 @@ export default function HomeCustomizerModal({ isOpen, library, onClose, onSaved 
 
                   {shelf.kind === 'filter' && (
                     <div className="mt-2 space-y-2 ps-8">
-                      <div className="flex items-center gap-2 text-xs">
-                        <span className="text-foreground-muted">{t('LabelMatchMode')}</span>
-                        <select
-                          value={shelf.filter?.rulesMatch || 'all'}
-                          onChange={(e) =>
-                            updateShelf(idx, (s) => ({
-                              ...s,
-                              filter: { ...(s.filter || {}), rulesMatch: e.target.value as 'all' | 'any' }
-                            }))
-                          }
-                          className="border-border bg-bg text-foreground rounded border px-2 py-0.5 text-xs"
-                        >
-                          <option value="all">{'AND'}</option>
-                          <option value="any">{'OR'}</option>
-                        </select>
+                      <div className="flex flex-wrap items-center gap-3 text-xs">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-foreground-muted">{t('LabelMatchMode')}</span>
+                          <select
+                            value={shelf.filter?.rulesMatch || 'all'}
+                            onChange={(e) =>
+                              updateShelf(idx, (s) => ({
+                                ...s,
+                                filter: { ...(s.filter || {}), rulesMatch: e.target.value as 'all' | 'any' }
+                              }))
+                            }
+                            className="border-border bg-bg text-foreground rounded border px-2 py-0.5 text-xs"
+                          >
+                            <option value="all">{'AND'}</option>
+                            <option value="any">{'OR'}</option>
+                          </select>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-foreground-muted">{t('LabelSort')}</span>
+                          <select
+                            value={shelf.sortBy || 'addedAt'}
+                            onChange={(e) => updateShelf(idx, (s) => ({ ...s, sortBy: e.target.value }))}
+                            className="border-border bg-bg text-foreground rounded border px-2 py-0.5 text-xs"
+                          >
+                            <option value="addedAt">{t('LabelAddedAt')}</option>
+                            <option value="title">{t('LabelTitle')}</option>
+                            <option value="author">{t('LabelAuthor')}</option>
+                            {!isPodcast && <option value="publishedYear">{t('LabelPublishYear')}</option>}
+                            {!isPodcast && <option value="duration">{t('LabelDuration')}</option>}
+                            {!isPodcast && <option value="audibleRating">{t('LabelAudibleRating')}</option>}
+                            {!isPodcast && <option value="serverRating">{t('LabelServerRating')}</option>}
+                            <option value="random">{t('LabelRandomly')}</option>
+                          </select>
+                        </div>
+                        {!isPodcast && (
+                          <ToggleSwitch
+                            value={shelf.filter?.hasEpub3 === true}
+                            size="small"
+                            label={t('LabelReadAlongOnly')}
+                            onChange={(val) =>
+                              updateShelf(idx, (s) => ({
+                                ...s,
+                                filter: { ...(s.filter || {}), hasEpub3: val ? true : undefined }
+                              }))
+                            }
+                          />
+                        )}
                       </div>
                       {(shelf.filter?.rules || []).map((rule: HomeShelfFilterRule, rIdx: number) => (
                         <div key={rIdx} className="flex flex-wrap items-center gap-1.5">

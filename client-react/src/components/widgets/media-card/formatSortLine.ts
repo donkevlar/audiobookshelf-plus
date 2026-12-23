@@ -60,6 +60,18 @@ export function formatSortLine(orderBy: string, context: SortLineContext): strin
       return t('LabelPublishedDate', { 0: String(publishedYear) })
     }
   }
+  if (orderBy === 'audibleRating') {
+    const ar = libraryItem.audibleRating
+    if (ar && ar.averageRating > 0) {
+      return `${t('LabelAudibleRating')}: ★ ${ar.averageRating.toFixed(1)} (${ar.numRatings})`
+    }
+  }
+  if (orderBy === 'serverRating') {
+    const sr = libraryItem.serverRating
+    if (sr && sr.numRatings > 0) {
+      return `${t('LabelServerRating')}: ★ ${sr.averageRating.toFixed(1)} (${sr.numRatings})`
+    }
+  }
 
   return null
 }
