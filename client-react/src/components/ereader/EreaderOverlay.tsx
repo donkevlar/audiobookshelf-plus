@@ -21,7 +21,7 @@ import { mergeClasses } from '@/lib/merge-classes'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
-const READ_ALONG_SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2]
+const READ_ALONG_SPEEDS = [0.75, 1, 1.1, 1.25, 1.5, 1.75, 2]
 
 function formatDurationClock(seconds: number): string {
   const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0))
@@ -82,11 +82,25 @@ export default function EreaderOverlay({
   const [overlaySync, setOverlaySync] = useState<Epub3OverlaySync | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [globalTime, setGlobalTime] = useState(savedCurrentTime ?? 0)
-  const [playbackRate, setPlaybackRate] = useState(1)
+  const [playbackRate, setPlaybackRate] = useState(() => {
+    if (typeof window === 'undefined') return 1
+    try {
+      const saved = Number(localStorage.getItem('epub3PlaybackRate'))
+      return Number.isFinite(saved) && saved >= 0.5 && saved <= 3 ? Number(saved.toFixed(2)) : 1
+    } catch {
+      return 1
+    }
+  })
   const [audioOffsetMs, setAudioOffsetMs] = useState(0)
+  const [highlightSpokenEnabled, setHighlightSpokenEnabled] = useState(true)
+  const [autoFollowEnabled, setAutoFollowEnabled] = useState(true)
+  const [audioSource, setAudioSource] = useState<'embedded' | 'audiobook'>('embedded')
+  const [useChapterTrack, setUseChapterTrack] = useState(true)
+  const [showSpeedMenu, setShowSpeedMenu] = useState(false)
+  const [showChapterMenu, setShowChapterMenu] = useState(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const activeTrackIndexRef = useRef<number | null>(null)
-  const activeCueIdRef = useRef<number | null>(null)
+  const activeCueRef = useRef<Epub3Cue | null>(null)
   const listenedSecondsRef = useRef(0)
   const sessionStartRef = useRef<number>(Date.now())
   const showSettingsRef = useRef(showSettings)
@@ -139,15 +153,46 @@ export default function EreaderOverlay({
   }, [globalTime, overlaySync, readAlongChapters])
 
   const syncHighlightForTime = useCallback(
-    (timeSeconds: number) => {
+    (timeSeconds: number, force = false) => {
       if (!overlaySync) return
       const cue: Epub3Cue | null = overlaySync.findCueAtTime(timeSeconds, true)
-      if (!cue || cue.id === activeCueIdRef.current) return
-      activeCueIdRef.current = cue.id
-      foliateRef.current?.highlightReadAlongFragment(cue.textHref, cue.fragmentId, overlaySync.activeClass)
+      if (!cue || (!force && cue.id === activeCueRef.current?.id)) return
+      activeCueRef.current = cue
+      foliateRef.current?.highlightReadAlongFragment(cue.textHref, cue.fragmentId, overlaySync.activeClass, {
+        highlightEnabled: highlightSpokenEnabled,
+        autoFollow: autoFollowEnabled
+      })
     },
-    [overlaySync]
+    [autoFollowEnabled, highlightSpokenEnabled, overlaySync]
   )
+
+  const handleToggleHighlight = useCallback(() => {
+    setHighlightSpokenEnabled((prev) => {
+      const next = !prev
+      if (!next) {
+        foliateRef.current?.clearReadAlongHighlight()
+      } else if (overlaySync && activeCueRef.current) {
+        foliateRef.current?.highlightReadAlongFragment(activeCueRef.current.textHref, activeCueRef.current.fragmentId, overlaySync.activeClass, {
+          highlightEnabled: true,
+          autoFollow: false
+        })
+      }
+      return next
+    })
+  }, [overlaySync])
+
+  const handleSetPlaybackRate = useCallback((rate: number) => {
+    const clamped = Number(Math.max(0.5, Math.min(3, rate)).toFixed(2))
+    setPlaybackRate(clamped)
+    if (audioRef.current) {
+      audioRef.current.playbackRate = clamped
+    }
+    try {
+      localStorage.setItem('epub3PlaybackRate', String(clamped))
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
 
   const reportReadAlongSession = useCallback(
     async (currentPos: number) => {
@@ -247,14 +292,17 @@ export default function EreaderOverlay({
     [overlaySync, seekToGlobalTime]
   )
 
-  const handleCycleSpeed = useCallback(() => {
-    const idx = READ_ALONG_SPEEDS.indexOf(playbackRate)
-    const next = READ_ALONG_SPEEDS[(idx + 1) % READ_ALONG_SPEEDS.length]
-    setPlaybackRate(next)
-    if (audioRef.current) {
-      audioRef.current.playbackRate = next
-    }
-  }, [playbackRate])
+  const handleJumpPrevCue = useCallback(() => {
+    if (!overlaySync) return
+    const prev = overlaySync.getPrevCue(activeCueRef.current)
+    if (prev) seekToGlobalTime(overlaySync.getAudioTimeForCue(prev, true))
+  }, [overlaySync, seekToGlobalTime])
+
+  const handleJumpNextCue = useCallback(() => {
+    if (!overlaySync) return
+    const next = overlaySync.getNextCue(activeCueRef.current)
+    if (next) seekToGlobalTime(overlaySync.getAudioTimeForCue(next, true))
+  }, [overlaySync, seekToGlobalTime])
 
   const handleAdjustOffset = useCallback(
     async (deltaMs: number) => {
@@ -566,48 +614,114 @@ export default function EreaderOverlay({
       </main>
 
       {readAlong && (
-        <footer className="border-border bg-primary/95 flex shrink-0 flex-col gap-1.5 border-t px-3 py-2 text-white">
+        <footer className="border-border bg-primary/95 relative flex shrink-0 flex-col gap-1 border-t px-3 py-2 text-white">
           <audio ref={audioRef} className="hidden" preload="metadata" />
-          <div className="flex items-center gap-2">
-            <span className="w-12 text-end font-mono text-xs tabular-nums opacity-80">{formatDurationClock(globalTime)}</span>
-            <input
-              type="range"
-              min={0}
-              max={overlaySync?.totalDuration || 1}
-              step={0.5}
-              value={Math.min(globalTime, overlaySync?.totalDuration || 1)}
-              onChange={(e) => seekToGlobalTime(Number(e.target.value))}
-              aria-label={t('LabelReadAlongScrubber')}
-              className="accent-accent h-1.5 flex-1 cursor-pointer"
-            />
-            <span className="w-12 font-mono text-xs tabular-nums opacity-80">{formatDurationClock(overlaySync?.totalDuration || 0)}</span>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
+
+          {/* Chapter Picker Popover */}
+          {showChapterMenu && readAlongChapters.length > 0 && (
+            <div className="border-border bg-primary absolute bottom-full left-1/2 z-50 mb-2 max-h-72 w-80 -translate-x-1/2 overflow-y-auto rounded-lg border p-2 shadow-xl">
+              {readAlongChapters.map((ch) => {
+                const active = currentChapterInfo?.index === ch.index
+                return (
+                  <button
+                    key={ch.index}
+                    type="button"
+                    onClick={() => {
+                      seekToGlobalTime(ch.start)
+                      setShowChapterMenu(false)
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded px-2.5 py-1.5 text-start text-xs ${
+                      active ? 'bg-accent/20 text-accent font-semibold' : 'text-gray-200 hover:bg-white/10'
+                    }`}
+                  >
+                    <span className="truncate">{ch.title}</span>
+                    <span className="shrink-0 font-mono opacity-75">{formatDurationClock(ch.start)}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {/* Speed Popover */}
+          {showSpeedMenu && (
+            <div className="border-border bg-primary absolute end-3 bottom-full z-50 mb-2 w-60 rounded-lg border p-3 shadow-xl">
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                {READ_ALONG_SPEEDS.map((speed) => (
+                  <button
+                    key={speed}
+                    type="button"
+                    onClick={() => handleSetPlaybackRate(speed)}
+                    className={`rounded border px-2 py-1 font-mono text-xs ${
+                      Math.abs(playbackRate - speed) < 0.001
+                        ? 'bg-info border-info font-semibold text-white'
+                        : 'border-white/15 bg-white/5 text-gray-200 hover:bg-white/15'
+                    }`}
+                  >
+                    {speed}x
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2">
+                <button
+                  type="button"
+                  onClick={() => handleSetPlaybackRate(playbackRate - 0.05)}
+                  className="rounded bg-white/10 px-2 py-1 font-mono text-xs hover:bg-white/20"
+                  aria-label={t('ButtonDecreaseSpeed')}
+                >
+                  -0.05
+                </button>
+                <span className="font-mono text-sm font-semibold">{playbackRate}x</span>
+                <button
+                  type="button"
+                  onClick={() => handleSetPlaybackRate(playbackRate + 0.05)}
+                  className="rounded bg-white/10 px-2 py-1 font-mono text-xs hover:bg-white/20"
+                  aria-label={t('ButtonIncreaseSpeed')}
+                >
+                  +0.05
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Left: Full 7-button transport controls */}
+            <div className="flex items-center gap-0.5 sm:gap-1">
               <button
                 type="button"
-                className="material-symbols rounded p-1 text-xl hover:bg-white/10 disabled:opacity-40"
+                className="material-symbols rounded-full p-1 text-xl text-gray-200 hover:bg-white/10 hover:text-white disabled:opacity-40"
                 disabled={!overlaySync}
                 onClick={() => {
                   const prev = overlaySync?.getPrevChapter(globalTime, readAlongChapters, true)
                   if (prev) seekToGlobalTime(prev.start)
                 }}
                 aria-label={t('ButtonPreviousChapter')}
+                title={t('ButtonPreviousChapter')}
+              >
+                first_page
+              </button>
+              <button
+                type="button"
+                className="material-symbols hidden rounded-full p-1 text-xl text-gray-200 hover:bg-white/10 hover:text-white disabled:opacity-40 sm:inline-flex"
+                disabled={!overlaySync}
+                onClick={handleJumpPrevCue}
+                aria-label={t('ButtonPreviousSentence')}
+                title={t('ButtonPreviousSentence')}
               >
                 skip_previous
               </button>
               <button
                 type="button"
-                className="material-symbols rounded p-1 text-xl hover:bg-white/10 disabled:opacity-40"
+                className="material-symbols rounded-full p-1 text-xl text-gray-200 hover:bg-white/10 hover:text-white disabled:opacity-40"
                 disabled={!overlaySync}
-                onClick={() => seekToGlobalTime(globalTime - 15)}
+                onClick={() => seekToGlobalTime(globalTime - 10)}
                 aria-label={t('ButtonJumpBackward')}
+                title={t('ButtonJumpBackward')}
               >
                 replay_10
               </button>
               <button
                 type="button"
-                className="bg-accent text-primary flex h-9 w-9 items-center justify-center rounded-full shadow hover:opacity-90 disabled:opacity-40"
+                className="bg-accent text-primary mx-1 flex h-9 w-9 items-center justify-center rounded-full shadow hover:opacity-90 disabled:opacity-40"
                 disabled={!overlaySync?.hasEmbeddedAudio}
                 onClick={togglePlayPause}
                 aria-label={isPlaying ? t('ButtonPause') : t('ButtonPlay')}
@@ -616,73 +730,173 @@ export default function EreaderOverlay({
               </button>
               <button
                 type="button"
-                className="material-symbols rounded p-1 text-xl hover:bg-white/10 disabled:opacity-40"
+                className="material-symbols rounded-full p-1 text-xl text-gray-200 hover:bg-white/10 hover:text-white disabled:opacity-40"
                 disabled={!overlaySync}
-                onClick={() => seekToGlobalTime(globalTime + 15)}
+                onClick={() => seekToGlobalTime(globalTime + 10)}
                 aria-label={t('ButtonJumpForward')}
+                title={t('ButtonJumpForward')}
               >
                 forward_10
               </button>
               <button
                 type="button"
-                className="material-symbols rounded p-1 text-xl hover:bg-white/10 disabled:opacity-40"
+                className="material-symbols hidden rounded-full p-1 text-xl text-gray-200 hover:bg-white/10 hover:text-white disabled:opacity-40 sm:inline-flex"
+                disabled={!overlaySync}
+                onClick={handleJumpNextCue}
+                aria-label={t('ButtonNextSentence')}
+                title={t('ButtonNextSentence')}
+              >
+                skip_next
+              </button>
+              <button
+                type="button"
+                className="material-symbols rounded-full p-1 text-xl text-gray-200 hover:bg-white/10 hover:text-white disabled:opacity-40"
                 disabled={!overlaySync}
                 onClick={() => {
                   const next = overlaySync?.getNextChapter(globalTime, readAlongChapters, true)
                   if (next) seekToGlobalTime(next.start)
                 }}
                 aria-label={t('ButtonNextChapter')}
+                title={t('ButtonNextChapter')}
               >
-                skip_next
+                last_page
               </button>
             </div>
 
-            {readAlongChapters.length > 0 && (
-              <select
-                value={currentChapterInfo?.index ?? 0}
-                onChange={(e) => {
-                  const ch = readAlongChapters[Number(e.target.value)]
-                  if (ch) seekToGlobalTime(ch.start)
-                }}
-                aria-label={t('HeaderChapters')}
-                className="border-border bg-bg max-w-56 truncate rounded border px-2 py-1 text-xs text-white"
-              >
-                {readAlongChapters.map((ch) => (
-                  <option key={ch.index} value={ch.index}>
-                    {ch.title}
-                  </option>
-                ))}
-              </select>
-            )}
+            {/* Center: Chapter/Book timeline scrubber + Chapter picker trigger */}
+            <div className="flex min-w-44 flex-1 flex-col items-center">
+              {(() => {
+                const activeCh = useChapterTrack ? currentChapterInfo?.chapter : null
+                const minVal = activeCh ? activeCh.start : 0
+                const maxVal = activeCh ? Math.max(activeCh.start + 1, activeCh.end) : overlaySync?.totalDuration || 1
+                const elapsed = Math.max(0, globalTime - minVal)
+                const span = Math.max(1, maxVal - minVal)
+                return (
+                  <div className="flex w-full max-w-lg items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setUseChapterTrack((v) => !v)}
+                      title={t('LabelToggleChapterTrack')}
+                      className="w-12 text-end font-mono text-xs tabular-nums opacity-80 hover:opacity-100"
+                    >
+                      {formatDurationClock(elapsed)}
+                    </button>
+                    <div className="relative flex flex-1 items-center">
+                      <input
+                        type="range"
+                        min={minVal}
+                        max={maxVal}
+                        step={0.5}
+                        value={Math.min(maxVal, Math.max(minVal, globalTime))}
+                        onChange={(e) => seekToGlobalTime(Number(e.target.value))}
+                        aria-label={t('LabelReadAlongScrubber')}
+                        className="relative z-10 h-1.5 w-full cursor-pointer accent-yellow-400"
+                      />
+                      {!useChapterTrack && readAlongChapters.length > 1 && (overlaySync?.totalDuration || 0) > 0 && (
+                        <div className="pointer-events-none absolute inset-x-0 top-1/2 z-0 h-2 -translate-y-1/2">
+                          {readAlongChapters.map((ch) => (
+                            <span
+                              key={ch.index}
+                              className="absolute top-0 h-2 w-0.5 bg-white/40"
+                              style={{ left: `${Math.min(100, Math.max(0, (ch.start / (overlaySync?.totalDuration || 1)) * 100))}%` }}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <span className="w-12 font-mono text-xs tabular-nums opacity-80">{formatDurationClock(span)}</span>
+                  </div>
+                )
+              })()}
 
-            <div className="flex items-center gap-2 text-xs">
+              {readAlongChapters.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowChapterMenu((v) => !v)
+                    setShowSpeedMenu(false)
+                  }}
+                  className="mt-0.5 flex max-w-xs items-center gap-1 truncate text-xs text-gray-300 hover:text-white"
+                >
+                  <span className="material-symbols text-sm">format_list_bulleted</span>
+                  <span className="truncate">{currentChapterInfo?.chapter.title || t('HeaderChapters')}</span>
+                  <span className="material-symbols text-sm">{showChapterMenu ? 'expand_more' : 'expand_less'}</span>
+                </button>
+              )}
+            </div>
+
+            {/* Right: Speed, Highlight, Auto-Follow Text, Audio Source & Offset */}
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <button
                 type="button"
-                onClick={handleCycleSpeed}
-                className="border-border rounded border px-2 py-1 font-mono hover:bg-white/10"
+                onClick={() => {
+                  setShowSpeedMenu((v) => !v)
+                  setShowChapterMenu(false)
+                }}
+                className="rounded border border-white/20 bg-white/5 px-2 py-1 font-mono hover:bg-white/15"
                 aria-label={t('LabelPlaybackSpeed')}
               >
                 {playbackRate}x
               </button>
-              <div className="hidden items-center gap-1 sm:flex">
-                <button
-                  type="button"
-                  onClick={() => void handleAdjustOffset(-250)}
-                  className="border-border rounded border px-1.5 py-0.5 hover:bg-white/10"
-                  aria-label={t('ButtonSyncOffsetDecrease')}
-                >
-                  -
-                </button>
-                <span className="font-mono text-xs opacity-80">{audioOffsetMs}ms</span>
-                <button
-                  type="button"
-                  onClick={() => void handleAdjustOffset(250)}
-                  className="border-border rounded border px-1.5 py-0.5 hover:bg-white/10"
-                  aria-label={t('ButtonSyncOffsetIncrease')}
-                >
-                  +
-                </button>
-              </div>
+
+              <button
+                type="button"
+                onClick={handleToggleHighlight}
+                className={`flex items-center gap-1 rounded border px-2 py-1 transition-colors ${
+                  highlightSpokenEnabled
+                    ? 'border-yellow-400/70 bg-yellow-500/25 font-medium text-yellow-200'
+                    : 'border-white/15 bg-white/5 text-gray-300 hover:bg-white/15'
+                }`}
+              >
+                <span className="material-symbols text-sm">ink_highlighter</span>
+                <span className="hidden md:inline">{t('ButtonReadAlongHighlight')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAutoFollowEnabled((v) => !v)}
+                className={`flex items-center gap-1 rounded border px-2 py-1 transition-colors ${
+                  autoFollowEnabled
+                    ? 'border-sky-400/70 bg-sky-500/25 font-medium text-sky-200'
+                    : 'border-white/15 bg-white/5 text-gray-300 hover:bg-white/15'
+                }`}
+              >
+                <span className="material-symbols text-sm">sync</span>
+                <span className="hidden md:inline">{t('ButtonReadAlongAutoFollow')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAudioSource((prev) => (prev === 'embedded' ? 'audiobook' : 'embedded'))}
+                className="flex items-center gap-1 rounded border border-white/15 bg-white/5 px-2 py-1 text-gray-200 hover:bg-white/15"
+              >
+                <span className="material-symbols text-sm">swap_horiz</span>
+                <span className="hidden lg:inline">
+                  {audioSource === 'embedded' ? t('LabelEpub3AudioSource') : t('LabelAudiobookAudioSource')}
+                </span>
+              </button>
+
+              {audioSource === 'audiobook' && (
+                <div className="flex items-center gap-1 rounded border border-white/15 bg-white/5 px-1.5 py-0.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleAdjustOffset(-500)}
+                    className="px-1 font-mono hover:text-yellow-300"
+                    aria-label={t('ButtonSyncOffsetDecrease')}
+                  >
+                    -0.5s
+                  </button>
+                  <span className="font-mono opacity-80">{(audioOffsetMs / 1000).toFixed(1)}s</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleAdjustOffset(500)}
+                    className="px-1 font-mono hover:text-yellow-300"
+                    aria-label={t('ButtonSyncOffsetIncrease')}
+                  >
+                    +0.5s
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </footer>

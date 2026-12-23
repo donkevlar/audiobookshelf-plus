@@ -8,6 +8,21 @@ export const UPSTREAM_BASE = {
 
 export const forkReleases: ReleaseInfo[] = [
   {
+    name: 'v3.0.0+absplus.3',
+    version: '3.0.0+absplus.3',
+    total: 30000,
+    major: 3,
+    minor: 0,
+    patch: 0,
+    preRelease: null,
+    isFork: true,
+    upstreamBase: `v${UPSTREAM_BASE.version} (${UPSTREAM_BASE.commit})`,
+    pubdate: new Date('2026-12-22T21:00:00Z'),
+    url: 'https://github.com/donkevlar/audiobookshelf-plus/releases/tag/v3.0.0+absplus.3',
+    changelog: `### Added & Improved
+- **EPUB3 Read-Along Transport Bar Parity:** Restored Previous/Next Sentence cues, Chapter-scoped timeline with chapter picker popover, Speed popover with \`-0.05\` / \`+0.05\` fine controls, **Highlight** toggle, **Auto-Follow Text** toggle, and **EPUB3 Audio / Audiobook Audio** source switcher.`
+  },
+  {
     name: 'v3.0.0+absplus.2',
     version: '3.0.0+absplus.2',
     total: 30000,

@@ -23,6 +23,23 @@ This project uses **SemVer 2.0.0 build metadata** to track both the upstream Aud
 
 ---
 
+## [v3.0.0+absplus.3] — 2026-12-22 (Pre-release)
+
+- **Upstream Base**: `advplyr/audiobookshelf` `v3.0.0` (last merged upstream commit: [`6ab988ea`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))
+- **Docker Image**: `ghcr.io/donkevlar/audiobookshelf-plus:3.0.0-absplus.3` (`donkevlar/audiobookshelf:3.0.0-absplus.3`)
+
+### Added & Improved
+- **EPUB3 Read-Along Transport Bar Parity (`client-react/src/components/ereader/EreaderOverlay.tsx`, `FoliateView.tsx`):** Restored the full v2.39.0+absplus.6 Read-Along control bar:
+  - 7-button transport controls (Previous Chapter, Previous Sentence/Cue, Replay 10s, Play/Pause, Forward 10s, Next Sentence/Cue, Next Chapter).
+  - Chapter-scoped timeline scrubber with full-book toggle & chapter tick marks, plus clickable chapter picker popover underneath.
+  - Speed popover with presets (`0.75x`–`2x`), `-0.05` / `+0.05` fine steppers, and `localStorage` persistence.
+  - **`Highlight`** toggle button (enables/disables spoken-text highlighting live).
+  - **`Auto-Follow Text`** toggle button (enables/disables automatic scrolling and page-turning).
+  - **`EPUB3 Audio` / `Audiobook Audio`** source toggle with `-0.5s` / `+0.5s` sync offset controls.
+- **GitHub Pre-Release Workflow (`.github/workflows/docker-publish-plus.yml`):** Automatically marks `v3.0.*` releases as GitHub Pre-releases until full v3.0 verification is complete.
+
+---
+
 ## [v3.0.0+absplus.2] — 2026-12-22
 
 - **Upstream Base**: `advplyr/audiobookshelf` `v3.0.0` (last merged upstream commit: [`6ab988ea`](https://github.com/advplyr/audiobookshelf/commit/6ab988ea))

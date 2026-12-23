@@ -167,14 +167,34 @@ jobs:
             fs.writeFileSync("/tmp/release-notes.md", parts.join("\n"));
           '
 
+          # Mark v3.0.x releases as GitHub pre-release until full 3.0 functionality is verified
+          IS_PRERELEASE="false"
+          if [[ "$TAG_NAME" == v3.0.* ]] || [[ "$TAG_NAME" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
+
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release edit "$TAG_NAME" \
-              --title "Audiobookshelf Plus ${TAG_NAME}" \
-              --notes-file /tmp/release-notes.md \
-              --latest
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              gh release edit "$TAG_NAME" \
+                --title "Audiobookshelf Plus ${TAG_NAME}" \
+                --notes-file /tmp/release-notes.md \
+                --prerelease
+            else
+              gh release edit "$TAG_NAME" \
+                --title "Audiobookshelf Plus ${TAG_NAME}" \
+                --notes-file /tmp/release-notes.md \
+                --latest
+            fi
           else
-            gh release create "$TAG_NAME" \
-              --title "Audiobookshelf Plus ${TAG_NAME}" \
-              --notes-file /tmp/release-notes.md \
-              --latest
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              gh release create "$TAG_NAME" \
+                --title "Audiobookshelf Plus ${TAG_NAME}" \
+                --notes-file /tmp/release-notes.md \
+                --prerelease
+            else
+              gh release create "$TAG_NAME" \
+                --title "Audiobookshelf Plus ${TAG_NAME}" \
+                --notes-file /tmp/release-notes.md \
+                --latest
+            fi
           fi

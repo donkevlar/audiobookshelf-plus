@@ -47,7 +47,13 @@ export interface FoliateViewHandle {
   zoomIn: () => void
   zoomOut: () => void
   downloadCurrentComicPage: () => void
-  highlightReadAlongFragment: (textHref: string, fragmentId: string | null | undefined, activeClass: string) => void
+  highlightReadAlongFragment: (
+    textHref: string,
+    fragmentId: string | null | undefined,
+    activeClass: string,
+    options?: { highlightEnabled?: boolean; autoFollow?: boolean }
+  ) => void
+  clearReadAlongHighlight: () => void
 }
 
 interface FoliateViewProps {
@@ -238,7 +244,26 @@ const FoliateView = forwardRef<FoliateViewHandle, FoliateViewProps>(function Fol
         console.error('Failed to download comic page', error)
       })
     },
-    highlightReadAlongFragment: (textHref: string, fragmentId: string | null | undefined, activeClass: string) => {
+    clearReadAlongHighlight: () => {
+      if (lastHighlightedElRef.current) {
+        try {
+          lastHighlightedElRef.current.classList.remove(lastHighlightedClassRef.current)
+          lastHighlightedElRef.current.removeAttribute('data-abs-epub3-active')
+        } catch {
+          // Element may be from an unloaded iframe
+        }
+        lastHighlightedElRef.current = null
+      }
+    },
+    highlightReadAlongFragment: (
+      textHref: string,
+      fragmentId: string | null | undefined,
+      activeClass: string,
+      options?: { highlightEnabled?: boolean; autoFollow?: boolean }
+    ) => {
+      const highlightEnabled = options?.highlightEnabled !== false
+      const autoFollow = options?.autoFollow !== false
+
       if (lastHighlightedElRef.current) {
         try {
           lastHighlightedElRef.current.classList.remove(lastHighlightedClassRef.current)
@@ -266,23 +291,29 @@ const FoliateView = forwardRef<FoliateViewHandle, FoliateViewProps>(function Fol
       }
 
       if (targetEl) {
-        targetEl.classList.add(activeClass)
-        targetEl.setAttribute('data-abs-epub3-active', 'true')
-        lastHighlightedElRef.current = targetEl
-        lastHighlightedClassRef.current = activeClass
-        try {
-          targetEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' })
-        } catch {
-          // ignore scroll error
+        if (highlightEnabled) {
+          targetEl.classList.add(activeClass)
+          targetEl.setAttribute('data-abs-epub3-active', 'true')
+          lastHighlightedElRef.current = targetEl
+          lastHighlightedClassRef.current = activeClass
+        }
+        if (autoFollow) {
+          try {
+            targetEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' })
+          } catch {
+            // ignore scroll error
+          }
         }
         return
       }
 
-      // Fragment not currently in loaded iframe — navigate to the section/fragment
-      const targetHref = `${textHref}#${fragmentId}`
-      if (lastNavigatedHrefRef.current !== textHref && isReadyRef.current) {
-        lastNavigatedHrefRef.current = textHref
-        void viewRef.current?.goTo(targetHref)
+      // Fragment not currently in loaded iframe — navigate only when autoFollow is enabled
+      if (autoFollow) {
+        const targetHref = `${textHref}#${fragmentId}`
+        if (lastNavigatedHrefRef.current !== textHref && isReadyRef.current) {
+          lastNavigatedHrefRef.current = textHref
+          void viewRef.current?.goTo(targetHref)
+        }
       }
     }
   }))
